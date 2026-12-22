@@ -76,8 +76,79 @@ def test_scores_keep_best_and_rank_all_players():
         assert names == ["Ada", "Grace", "Idle"]
         assert board[0]["totalStars"] == 3
         assert board[1]["dailyStars"] == 3
+        assert board[1]["weeklyStars"] == 0
         assert board[2]["totalStars"] == 0
         assert [row["rank"] for row in board] == [1, 2, 3]
+
+
+def test_weekly_scores_keep_best_and_reject_bad_weeks():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        grace = test_client.post("/api/players", json={"name": "Grace"}).json()
+        first = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": ada["id"],
+                "kind": "weekly",
+                "week": "2026-W52",
+                "stars": 1,
+                "pingsUsed": 3,
+            },
+        ).json()
+        assert first["weekly"]["2026-W52"] == 1
+        assert first["weeklyStars"] == 1
+        better = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": ada["id"],
+                "kind": "weekly",
+                "week": "2026-W52",
+                "stars": 3,
+                "pingsUsed": 1,
+            },
+        ).json()
+        assert better["weekly"]["2026-W52"] == 3
+        worse = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": ada["id"],
+                "kind": "weekly",
+                "week": "2026-W52",
+                "stars": 2,
+                "pingsUsed": 2,
+            },
+        ).json()
+        assert worse["weekly"]["2026-W52"] == 3
+
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": grace["id"],
+                "kind": "weekly",
+                "week": "2026-W52",
+                "stars": 2,
+                "pingsUsed": 2,
+            },
+        )
+        board = test_client.get("/api/leaderboard").json()["players"]
+        assert [row["name"] for row in board] == ["Ada", "Grace"]
+        assert board[0]["weeklyStars"] == 3
+        assert board[1]["weeklyStars"] == 2
+
+        assert (
+            test_client.post(
+                "/api/scores",
+                json={"playerId": ada["id"], "kind": "weekly", "week": "2026-52", "stars": 1},
+            ).status_code
+            == 400
+        )
+        assert (
+            test_client.post(
+                "/api/scores",
+                json={"playerId": ada["id"], "kind": "weekly", "week": "2026-W54", "stars": 1},
+            ).status_code
+            == 400
+        )
 
 
 def test_unknown_player_score():

@@ -33,7 +33,7 @@ async function loadTools(): Promise<void> {
       const li = document.createElement("li");
       li.innerHTML =
         `<span><span class="rank">${row.rank}</span> ${escapeHtml(row.name)}</span>` +
-        `<span>★ ${row.totalStars} · daily ${row.dailyStars}</span>`;
+        `<span>★ ${row.totalStars} · daily ${row.dailyStars} · weekly ${row.weeklyStars}</span>`;
       toolsBoard.appendChild(li);
     }
   } catch (error) {

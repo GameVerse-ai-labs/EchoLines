@@ -19,6 +19,7 @@ MEDIA = ROOT / "media"
 
 NAME_RE = re.compile(r"^[\w][\w \-.]{0,23}$", re.UNICODE)
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
 CAMPAIGN_LEVELS = 10
 
 app = FastAPI(title="Echo Lines", version="1.0.0")
@@ -39,6 +40,7 @@ class ScoreIn(BaseModel):
     stars: int = Field(ge=1, le=3)
     level: int | None = None
     day: str | None = None
+    week: str | None = None
     pingsUsed: int | None = Field(default=None, ge=1, le=20)
     timeSeconds: float | None = Field(default=None, ge=0, le=3600)
 
@@ -100,8 +102,16 @@ def submit_score(body: ScoreIn) -> dict:
         player = db.record_daily(
             body.playerId, body.day, body.stars, body.pingsUsed, body.timeSeconds
         )
+    elif body.kind == "weekly":
+        match = WEEK_RE.match(body.week or "")
+        week_number = int(match.group(2)) if match else 0
+        if not match or week_number < 1 or week_number > 53:
+            raise HTTPException(status_code=400, detail="Weekly scores need a YYYY-Www week.")
+        player = db.record_weekly(
+            body.playerId, body.week or "", body.stars, body.pingsUsed, body.timeSeconds
+        )
     else:
-        raise HTTPException(status_code=400, detail="kind must be campaign or daily.")
+        raise HTTPException(status_code=400, detail="kind must be campaign, daily, or weekly.")
     if not player:
         raise HTTPException(status_code=404, detail="Player not found.")
     return player

@@ -36,9 +36,11 @@ def cmd_leaderboard(_: argparse.Namespace) -> int:
     if not players:
         print("No players yet.")
         return 0
-    print(f"{'RANK':<6}{'NAME':<26}{'STARS':<8}DAILY")
+    print(f"{'RANK':<6}{'NAME':<26}{'STARS':<8}{'DAILY':<8}WEEKLY")
     for row in players:
-        print(f"{row['rank']:<6}{row['name']:<26}{row['totalStars']:<8}{row['dailyStars']}")
+        print(
+            f"{row['rank']:<6}{row['name']:<26}{row['totalStars']:<8}{row['dailyStars']:<8}{row['weeklyStars']}"
+        )
     return 0
 
 

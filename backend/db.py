@@ -80,13 +80,21 @@ def player_payload(conn: psycopg.Connection, player_id: str) -> dict | None:
             "SELECT day, stars FROM daily_scores WHERE player_id = %s", (player_id,)
         )
     }
+    weekly = {
+        r["week"]: r["stars"]
+        for r in conn.execute(
+            "SELECT week, stars FROM weekly_scores WHERE player_id = %s", (player_id,)
+        )
+    }
     return {
         "id": row["id"],
         "name": row["name"],
         "stars": stars,
         "daily": daily,
+        "weekly": weekly,
         "totalStars": sum(stars.values()),
         "dailyStars": sum(daily.values()),
+        "weeklyStars": sum(weekly.values()),
     }
 
 
@@ -186,6 +194,34 @@ def record_daily(
         return player_payload(conn, player_id)
 
 
+def record_weekly(
+    player_id: str, week: str, stars: int, pings_used: int | None, time_seconds: float | None
+) -> dict | None:
+    with connect() as conn:
+        if not conn.execute("SELECT 1 FROM players WHERE id = %s", (player_id,)).fetchone():
+            return None
+        current = conn.execute(
+            "SELECT stars FROM weekly_scores WHERE player_id = %s AND week = %s",
+            (player_id, week),
+        ).fetchone()
+        if current is None or stars > current["stars"]:
+            conn.execute(
+                """
+                INSERT INTO weekly_scores
+                    (player_id, week, stars, pings_used, time_seconds, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (player_id, week) DO UPDATE SET
+                    stars = EXCLUDED.stars,
+                    pings_used = EXCLUDED.pings_used,
+                    time_seconds = EXCLUDED.time_seconds,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (player_id, week, stars, pings_used, time_seconds, _now()),
+            )
+            conn.commit()
+        return player_payload(conn, player_id)
+
+
 def leaderboard() -> list[dict]:
     with connect() as conn:
         rows = conn.execute("SELECT id FROM players").fetchall()
@@ -199,9 +235,17 @@ def leaderboard() -> list[dict]:
                         "name": payload["name"],
                         "totalStars": payload["totalStars"],
                         "dailyStars": payload["dailyStars"],
+                        "weeklyStars": payload["weeklyStars"],
                     }
                 )
-        entries.sort(key=lambda e: (-e["totalStars"], -e["dailyStars"], e["name"].casefold()))
+        entries.sort(
+            key=lambda e: (
+                -e["totalStars"],
+                -e["dailyStars"],
+                -e["weeklyStars"],
+                e["name"].casefold(),
+            )
+        )
         for i, entry in enumerate(entries, start=1):
             entry["rank"] = i
         return entries
@@ -303,6 +347,6 @@ def update_feedback_status(report_id: str, status: str) -> dict | None:
 def reset_scores() -> None:
     with connect() as conn:
         conn.execute(
-            "TRUNCATE feedback_reports, campaign_scores, daily_scores, players CASCADE"
+            "TRUNCATE feedback_reports, weekly_scores, campaign_scores, daily_scores, players CASCADE"
         )
         conn.commit()

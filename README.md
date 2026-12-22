@@ -32,12 +32,30 @@ docker compose run --rm tools python -m tools.cli pytest
 
 ## Names and leaderboard
 
-Every player must enter a name before the menu, campaign, or Daily Echo. Names are 1–24 characters: letters, numbers, spaces, dots, hyphens, or underscores.
+Every player must enter a name before the menu, campaign, Daily Echo, or Weekly Echo. Names are 1–24 characters: letters, numbers, spaces, dots, hyphens, or underscores.
 
 - A new name creates a player in Postgres.
 - The same name (ignoring case and extra spaces) resumes that player and their saved stars.
-- Campaign stars and Daily Echo stars are stored per player. Only a better star count replaces an older one.
-- The leaderboard lists every registered player, ranked by campaign stars, then Daily Echo stars, then name.
+- Campaign stars, Daily Echo stars, and Weekly Echo stars are stored per player. Only a better star count replaces an older one.
+- The leaderboard lists every registered player, ranked by campaign stars, then Daily Echo stars, then Weekly Echo stars, then name.
+
+## Weekly Echo
+
+Weekly Echo is a seeded maze, like Daily Echo, but it lasts for one ISO week. The week key is `YYYY-Www`, using the player's local date. Everyone in that week gets the same maze. A clear keeps the best star count for that week.
+
+The maze starts harder than Daily Echo and gets harder each later week. The week of 2026-12-21 is tier 0. Each following week raises the tier by 1, and the tier stops growing at 6.
+
+| Tier | Maze | Creatures | Shifting walls | Fake walls | Hidden traps | Mirror |
+|---|---|---|---|---|---|---|
+| 0 | 15×13 | 3 | 2 | 0 | 0 | no |
+| 1 | 15×13 | 3 | 3 | 1 | 0 | no |
+| 2 | 17×15 | 4 | 4 | 1 | 1 | no |
+| 3 | 17×15 | 4 | 5 | 2 | 2 | no |
+| 4 | 19×15 | 5 | 6 | 2 | 3 | yes |
+| 5 | 19×17 | 5 | 7 | 3 | 4 | yes |
+| 6 and later | 21×17 | 6 | 8 | 3 | 5 | yes |
+
+Every weekly maze allows 1 ping, the same budget as Daily Echo. Hidden traps are placed only when the exit stays reachable.
 
 The backend reads `DATABASE_URL`. Docker Compose sets it to the Postgres service.
 
