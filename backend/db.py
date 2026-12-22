@@ -11,6 +11,8 @@ import psycopg
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
+from backend import economy
+
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "migrations"
 
@@ -43,7 +45,15 @@ def init_db() -> None:
                 continue
             conn.execute(path.read_text())
             conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
+        conn.execute(
+            """
+            UPDATE players
+            SET listed = FALSE
+            WHERE name_key IN ('browser check', 'deploy check')
+            """
+        )
         conn.commit()
+    backfill_echoes()
 
 
 def ping() -> bool:
@@ -64,8 +74,25 @@ def name_key(name: str) -> str:
     return normalize_name(name).casefold()
 
 
+def owned_cosmetics(conn: psycopg.Connection, player_id: str) -> list[str]:
+    owned = [economy.DEFAULT_COLOR, economy.DEFAULT_SHAPE]
+    for row in conn.execute(
+        "SELECT item_id FROM player_cosmetics WHERE player_id = %s ORDER BY item_id",
+        (player_id,),
+    ):
+        if row["item_id"] not in owned:
+            owned.append(row["item_id"])
+    return owned
+
+
 def player_payload(conn: psycopg.Connection, player_id: str) -> dict | None:
-    row = conn.execute("SELECT id, name FROM players WHERE id = %s", (player_id,)).fetchone()
+    row = conn.execute(
+        """
+        SELECT id, name, echoes, echo_color, echo_shape, listed
+        FROM players WHERE id = %s
+        """,
+        (player_id,),
+    ).fetchone()
     if not row:
         return None
     stars = {
@@ -95,6 +122,13 @@ def player_payload(conn: psycopg.Connection, player_id: str) -> dict | None:
         "totalStars": sum(stars.values()),
         "dailyStars": sum(daily.values()),
         "weeklyStars": sum(weekly.values()),
+        "echoes": row["echoes"],
+        "listed": row["listed"],
+        "cosmetics": {
+            "color": row["echo_color"],
+            "shape": row["echo_shape"],
+            "owned": owned_cosmetics(conn, player_id),
+        },
     }
 
 
@@ -111,10 +145,14 @@ def register_or_resume(name: str) -> dict:
             payload["created"] = False
             return payload
         player_id = str(uuid.uuid4())
+        listed = key not in economy.UNLISTED_NAME_KEYS
         try:
             conn.execute(
-                "INSERT INTO players (id, name, name_key, created_at) VALUES (%s, %s, %s, %s)",
-                (player_id, cleaned, key, _now()),
+                """
+                INSERT INTO players (id, name, name_key, created_at, listed)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (player_id, cleaned, key, _now(), listed),
             )
             conn.commit()
         except UniqueViolation:
@@ -138,6 +176,45 @@ def get_player(player_id: str) -> dict | None:
         return player_payload(conn, player_id)
 
 
+def _credit_echoes(
+    conn: psycopg.Connection,
+    player_id: str,
+    kind: str,
+    source_key: str,
+    stars: int,
+    level: int | None = None,
+    week: str | None = None,
+) -> int:
+    amount = economy.payout(kind, stars, level=level, week=week)
+    current = conn.execute(
+        """
+        SELECT stars, amount FROM echo_awards
+        WHERE player_id = %s AND kind = %s AND source_key = %s
+        """,
+        (player_id, kind, source_key),
+    ).fetchone()
+    previous = current["amount"] if current else 0
+    if current and stars <= current["stars"]:
+        return 0
+    delta = amount - previous
+    conn.execute(
+        """
+        INSERT INTO echo_awards (player_id, kind, source_key, stars, amount)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (player_id, kind, source_key) DO UPDATE SET
+            stars = EXCLUDED.stars,
+            amount = EXCLUDED.amount
+        """,
+        (player_id, kind, source_key, stars, amount),
+    )
+    if delta:
+        conn.execute(
+            "UPDATE players SET echoes = echoes + %s WHERE id = %s",
+            (delta, player_id),
+        )
+    return max(0, delta)
+
+
 def record_campaign(
     player_id: str, level: int, stars: int, pings_used: int | None, time_seconds: float | None
 ) -> dict | None:
@@ -148,6 +225,7 @@ def record_campaign(
             "SELECT stars FROM campaign_scores WHERE player_id = %s AND level = %s",
             (player_id, level),
         ).fetchone()
+        awarded = 0
         if current is None or stars > current["stars"]:
             conn.execute(
                 """
@@ -162,8 +240,14 @@ def record_campaign(
                 """,
                 (player_id, level, stars, pings_used, time_seconds, _now()),
             )
+            awarded = _credit_echoes(
+                conn, player_id, "campaign", str(level), stars, level=level
+            )
             conn.commit()
-        return player_payload(conn, player_id)
+        payload = player_payload(conn, player_id)
+        if payload is not None:
+            payload["echoesAwarded"] = awarded
+        return payload
 
 
 def record_daily(
@@ -176,6 +260,7 @@ def record_daily(
             "SELECT stars FROM daily_scores WHERE player_id = %s AND day = %s",
             (player_id, day),
         ).fetchone()
+        awarded = 0
         if current is None or stars > current["stars"]:
             conn.execute(
                 """
@@ -190,8 +275,12 @@ def record_daily(
                 """,
                 (player_id, day, stars, pings_used, time_seconds, _now()),
             )
+            awarded = _credit_echoes(conn, player_id, "daily", day, stars)
             conn.commit()
-        return player_payload(conn, player_id)
+        payload = player_payload(conn, player_id)
+        if payload is not None:
+            payload["echoesAwarded"] = awarded
+        return payload
 
 
 def record_weekly(
@@ -204,6 +293,7 @@ def record_weekly(
             "SELECT stars FROM weekly_scores WHERE player_id = %s AND week = %s",
             (player_id, week),
         ).fetchone()
+        awarded = 0
         if current is None or stars > current["stars"]:
             conn.execute(
                 """
@@ -218,13 +308,17 @@ def record_weekly(
                 """,
                 (player_id, week, stars, pings_used, time_seconds, _now()),
             )
+            awarded = _credit_echoes(conn, player_id, "weekly", week, stars, week=week)
             conn.commit()
-        return player_payload(conn, player_id)
+        payload = player_payload(conn, player_id)
+        if payload is not None:
+            payload["echoesAwarded"] = awarded
+        return payload
 
 
 def leaderboard() -> list[dict]:
     with connect() as conn:
-        rows = conn.execute("SELECT id FROM players").fetchall()
+        rows = conn.execute("SELECT id FROM players WHERE listed").fetchall()
         entries = []
         for row in rows:
             payload = player_payload(conn, row["id"])
@@ -394,9 +488,97 @@ def update_feedback(
     return get_feedback(report_id)
 
 
+def buy_cosmetic(player_id: str, item_id: str) -> dict:
+    item = economy.COSMETIC_BY_ID.get(item_id)
+    if not item:
+        raise ValueError("That cosmetic is not in the shop.")
+    if item["cost"] == 0:
+        raise ValueError("That cosmetic is already free.")
+    with connect() as conn:
+        player = conn.execute(
+            "SELECT id, echoes FROM players WHERE id = %s FOR UPDATE", (player_id,)
+        ).fetchone()
+        if not player:
+            raise KeyError("Player not found.")
+        owned = conn.execute(
+            "SELECT 1 FROM player_cosmetics WHERE player_id = %s AND item_id = %s",
+            (player_id, item_id),
+        ).fetchone()
+        if owned:
+            raise ValueError("You already own that cosmetic.")
+        if player["echoes"] < item["cost"]:
+            raise ValueError("Not enough echoes.")
+        conn.execute(
+            "UPDATE players SET echoes = echoes - %s WHERE id = %s",
+            (item["cost"], player_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO player_cosmetics (player_id, item_id, bought_at)
+            VALUES (%s, %s, %s)
+            """,
+            (player_id, item_id, _now()),
+        )
+        conn.commit()
+        payload = player_payload(conn, player_id)
+        assert payload is not None
+        return payload
+
+
+def equip_cosmetic(player_id: str, color: str | None, shape: str | None) -> dict:
+    if color is None and shape is None:
+        raise ValueError("Choose a color, a shape, or both.")
+    with connect() as conn:
+        player = conn.execute("SELECT id FROM players WHERE id = %s", (player_id,)).fetchone()
+        if not player:
+            raise KeyError("Player not found.")
+        owned = set(owned_cosmetics(conn, player_id))
+        if color is not None:
+            item = economy.COSMETIC_BY_ID.get(color)
+            if not item or item["slot"] != "color":
+                raise ValueError("That color is not in the shop.")
+            if color not in owned:
+                raise ValueError("Buy that color before equipping it.")
+            conn.execute("UPDATE players SET echo_color = %s WHERE id = %s", (color, player_id))
+        if shape is not None:
+            item = economy.COSMETIC_BY_ID.get(shape)
+            if not item or item["slot"] != "shape":
+                raise ValueError("That shape is not in the shop.")
+            if shape not in owned:
+                raise ValueError("Buy that shape before equipping it.")
+            conn.execute("UPDATE players SET echo_shape = %s WHERE id = %s", (shape, player_id))
+        conn.commit()
+        payload = player_payload(conn, player_id)
+        assert payload is not None
+        return payload
+
+
+def backfill_echoes() -> None:
+    with connect() as conn:
+        for row in conn.execute("SELECT player_id, level, stars FROM campaign_scores"):
+            _credit_echoes(
+                conn,
+                row["player_id"],
+                "campaign",
+                str(row["level"]),
+                row["stars"],
+                level=row["level"],
+            )
+        for row in conn.execute("SELECT player_id, day, stars FROM daily_scores"):
+            _credit_echoes(conn, row["player_id"], "daily", row["day"], row["stars"])
+        for row in conn.execute("SELECT player_id, week, stars FROM weekly_scores"):
+            _credit_echoes(
+                conn, row["player_id"], "weekly", row["week"], row["stars"], week=row["week"]
+            )
+        conn.commit()
+
+
 def reset_scores() -> None:
     with connect() as conn:
         conn.execute(
-            "TRUNCATE feedback_reports, weekly_scores, campaign_scores, daily_scores, players CASCADE"
+            """
+            TRUNCATE echo_awards, player_cosmetics, feedback_reports, weekly_scores,
+                campaign_scores, daily_scores, players CASCADE
+            """
         )
         conn.commit()
