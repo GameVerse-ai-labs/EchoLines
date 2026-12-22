@@ -30,6 +30,21 @@
     <button type="button" id="boardClose">CLOSE</button>
   </div>
 </div>
+<button type="button" id="feedbackBtn" hidden>FEEDBACK</button>
+<div id="feedback" hidden>
+  <div class="panel">
+    <h1>FEEDBACK</h1>
+    <p>Report a bug or another issue</p>
+    <form id="feedbackForm">
+      <label class="choice"><input type="radio" name="feedbackKind" value="bug" checked> Bug</label>
+      <label class="choice"><input type="radio" name="feedbackKind" value="issue"> Other issue</label>
+      <textarea id="feedbackMessage" name="feedbackMessage" maxlength="2000" rows="5" placeholder="What happened?" required></textarea>
+      <button type="submit">SEND</button>
+    </form>
+    <div id="feedbackStatus"></div>
+    <button type="button" id="feedbackClose">CLOSE</button>
+  </div>
+</div>
 <script type="module" src="/game.js"></script>
 </body>
 </html>

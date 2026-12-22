@@ -1,5 +1,5 @@
 import { api, escapeHtml } from "./api";
-import type { GameState, LeaderboardRow, LevelDef, PlayerRecord, ProgressStore, ScorePayload, World } from "./types";
+import type { FeedbackKind, FeedbackReport, GameState, LeaderboardRow, LevelDef, PlayerRecord, ProgressStore, ScorePayload, World } from "./types";
 import "./types";
 
 function mustEl<T extends HTMLElement>(id: string): T {
@@ -29,7 +29,13 @@ const nameInput=mustEl<HTMLInputElement>('playerName');
 const gateError=mustEl<HTMLElement>('gateError');
 const boardList=mustEl<HTMLOListElement>('boardList');
 const boardEmpty=mustEl<HTMLElement>('boardEmpty');
-function overlayOpen(){return !gateEl.hidden||!boardEl.hidden;}
+const feedbackEl=mustEl<HTMLElement>('feedback');
+const feedbackBtn=mustEl<HTMLButtonElement>('feedbackBtn');
+const feedbackForm=mustEl<HTMLFormElement>('feedbackForm');
+const feedbackMessage=mustEl<HTMLTextAreaElement>('feedbackMessage');
+const feedbackStatus=mustEl<HTMLElement>('feedbackStatus');
+function overlayOpen(){return !gateEl.hidden||!boardEl.hidden||!feedbackEl.hidden;}
+function syncFeedbackButton(){feedbackBtn.hidden=!currentPlayer||overlayOpen();}
 function save(){try{localStorage.setItem(NAME_STORE,JSON.stringify({id:currentPlayer&&currentPlayer.id,name:currentPlayer&&currentPlayer.name}))}catch(e){}}
 function totalStars(){return Object.values(store.stars).reduce((a,b)=>a+(Number(b)||0),0)}
 function applyPlayer(p: PlayerRecord){
@@ -43,6 +49,7 @@ async function submitName(name: string){
   applyPlayer(player);
   gateEl.hidden=true;
   gateError.textContent='';
+  syncFeedbackButton();
 }
 async function submitScore(payload: ScorePayload){
   if(!currentPlayer)return;
@@ -73,8 +80,32 @@ async function openLeaderboard(){
 }
 function switchPlayer(){
   currentPlayer=null;store={stars:{},daily:{}};
-  boardEl.hidden=true;gateEl.hidden=false;state='menu';
+  boardEl.hidden=true;feedbackEl.hidden=true;gateEl.hidden=false;state='menu';
+  syncFeedbackButton();
   nameInput.focus();
+}
+function openFeedback(){
+  if(!currentPlayer)return;
+  feedbackEl.hidden=false;
+  feedbackStatus.textContent='';
+  feedbackStatus.classList.remove('ok');
+  feedbackMessage.value='';
+  const bug=feedbackForm.querySelector<HTMLInputElement>('input[value="bug"]');
+  if(bug)bug.checked=true;
+  syncFeedbackButton();
+  feedbackMessage.focus();
+}
+function closeFeedback(){
+  feedbackEl.hidden=true;
+  syncFeedbackButton();
+}
+async function submitFeedback(kind: FeedbackKind, message: string){
+  if(!currentPlayer)throw new Error('Enter your player name before sending feedback.');
+  return api<FeedbackReport>('/api/feedback',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({playerId:currentPlayer.id,kind,message})
+  });
 }
 mustEl<HTMLFormElement>('nameForm').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -82,7 +113,24 @@ mustEl<HTMLFormElement>('nameForm').addEventListener('submit',async e=>{
   try{await submitName(nameInput.value);}
   catch(err){gateError.textContent=err instanceof Error?err.message:'Enter a valid player name.';}
 });
-mustEl<HTMLButtonElement>('boardClose').addEventListener('click',()=>{boardEl.hidden=true;});
+mustEl<HTMLButtonElement>('boardClose').addEventListener('click',()=>{boardEl.hidden=true;syncFeedbackButton();});
+feedbackBtn.addEventListener('click',()=>{openFeedback();});
+mustEl<HTMLButtonElement>('feedbackClose').addEventListener('click',()=>{closeFeedback();});
+feedbackForm.addEventListener('submit',async e=>{
+  e.preventDefault();
+  feedbackStatus.textContent='';
+  feedbackStatus.classList.remove('ok');
+  const kindInput=feedbackForm.querySelector<HTMLInputElement>('input[name="feedbackKind"]:checked');
+  const kind=(kindInput&&kindInput.value==='issue'?'issue':'bug') as FeedbackKind;
+  try{
+    const report=await submitFeedback(kind,feedbackMessage.value);
+    feedbackStatus.classList.add('ok');
+    feedbackStatus.textContent='Report saved. Status: '+report.status+'.';
+    feedbackMessage.value='';
+  }catch(err){
+    feedbackStatus.textContent=err instanceof Error?err.message:'Could not send feedback.';
+  }
+});
 try{
   const remembered=JSON.parse(localStorage.getItem(NAME_STORE)||'null');
   if(remembered&&remembered.name)nameInput.value=remembered.name;
@@ -365,6 +413,7 @@ function render(now){
   if(state==='menu')drawMenu();
   else if(state==='levels')drawLevels();
   else drawGame(now);
+  syncFeedbackButton();
 }
 function glowText(txt: string,x: number,y: number,size: number,col: string,align?: CanvasTextAlign,spacing?: number){
   ctx.font='600 '+size+'px ui-monospace,Menlo,Consolas,monospace';ctx.textAlign=align||'center';ctx.textBaseline='middle';

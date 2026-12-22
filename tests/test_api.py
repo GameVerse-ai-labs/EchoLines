@@ -87,3 +87,84 @@ def test_unknown_player_score():
             json={"playerId": "missing", "kind": "campaign", "level": 0, "stars": 1},
         )
         assert res.status_code == 404
+
+
+def test_feedback_reports_start_open_and_can_change_status():
+    with client() as test_client:
+        page = test_client.get("/")
+        assert "FEEDBACK" in page.text
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        created = test_client.post(
+            "/api/feedback",
+            json={
+                "playerId": ada["id"],
+                "kind": "bug",
+                "message": "Level 1 ping does not light the walls.",
+            },
+        )
+        assert created.status_code == 200
+        report = created.json()
+        assert report["status"] == "open"
+        assert report["kind"] == "bug"
+        assert report["playerName"] == "Ada"
+
+        issue = test_client.post(
+            "/api/feedback",
+            json={
+                "playerId": ada["id"],
+                "kind": "issue",
+                "message": "The menu music is too loud.",
+            },
+        ).json()
+        assert issue["status"] == "open"
+        assert issue["kind"] == "issue"
+
+        listed = test_client.get("/api/feedback", params={"status": "open"}).json()["reports"]
+        assert {row["id"] for row in listed} == {report["id"], issue["id"]}
+
+        moved = test_client.patch(
+            f"/api/feedback/{report['id']}", json={"status": "in_progress"}
+        ).json()
+        assert moved["status"] == "in_progress"
+        closed = test_client.patch(
+            f"/api/feedback/{report['id']}", json={"status": "closed"}
+        ).json()
+        assert closed["status"] == "closed"
+        still_open = test_client.get("/api/feedback", params={"status": "open"}).json()["reports"]
+        assert [row["id"] for row in still_open] == [issue["id"]]
+
+
+def test_feedback_rejects_bad_input():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        assert (
+            test_client.post(
+                "/api/feedback",
+                json={"playerId": ada["id"], "kind": "bug", "message": "   "},
+            ).status_code
+            == 400
+        )
+        assert (
+            test_client.post(
+                "/api/feedback",
+                json={"playerId": ada["id"], "kind": "wish", "message": "More levels"},
+            ).status_code
+            == 400
+        )
+        assert (
+            test_client.post(
+                "/api/feedback",
+                json={"playerId": "missing", "kind": "bug", "message": "Broken"},
+            ).status_code
+            == 404
+        )
+        report = test_client.post(
+            "/api/feedback",
+            json={"playerId": ada["id"], "kind": "bug", "message": "Broken wall"},
+        ).json()
+        assert (
+            test_client.patch(
+                f"/api/feedback/{report['id']}", json={"status": "done"}
+            ).status_code
+            == 400
+        )

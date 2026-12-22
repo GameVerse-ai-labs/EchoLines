@@ -1,4 +1,4 @@
-"""Postgres persistence for player names and scores."""
+"""Postgres persistence for player names, scores, and feedback reports."""
 
 from __future__ import annotations
 
@@ -207,7 +207,102 @@ def leaderboard() -> list[dict]:
         return entries
 
 
+FEEDBACK_KINDS = ("bug", "issue")
+FEEDBACK_STATUSES = ("open", "in_progress", "closed")
+
+
+def feedback_payload(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "playerId": row["player_id"],
+        "playerName": row["player_name"],
+        "kind": row["kind"],
+        "message": row["message"],
+        "status": row["status"],
+        "createdAt": row["created_at"].isoformat(),
+        "updatedAt": row["updated_at"].isoformat(),
+    }
+
+
+def create_feedback(player_id: str, kind: str, message: str) -> dict | None:
+    with connect() as conn:
+        player = conn.execute("SELECT id, name FROM players WHERE id = %s", (player_id,)).fetchone()
+        if not player:
+            return None
+        report_id = str(uuid.uuid4())
+        now = _now()
+        conn.execute(
+            """
+            INSERT INTO feedback_reports
+                (id, player_id, kind, message, status, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, 'open', %s, %s)
+            """,
+            (report_id, player_id, kind, message, now, now),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
+                   f.created_at, f.updated_at
+            FROM feedback_reports f
+            JOIN players p ON p.id = f.player_id
+            WHERE f.id = %s
+            """,
+            (report_id,),
+        ).fetchone()
+        assert row is not None
+        return feedback_payload(row)
+
+
+def list_feedback(status: str | None = None) -> list[dict]:
+    query = """
+        SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
+               f.created_at, f.updated_at
+        FROM feedback_reports f
+        JOIN players p ON p.id = f.player_id
+    """
+    params: tuple = ()
+    if status:
+        query += " WHERE f.status = %s"
+        params = (status,)
+    query += " ORDER BY f.created_at DESC"
+    with connect() as conn:
+        return [feedback_payload(row) for row in conn.execute(query, params)]
+
+
+def get_feedback(report_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
+                   f.created_at, f.updated_at
+            FROM feedback_reports f
+            JOIN players p ON p.id = f.player_id
+            WHERE f.id = %s
+            """,
+            (report_id,),
+        ).fetchone()
+        return feedback_payload(row) if row else None
+
+
+def update_feedback_status(report_id: str, status: str) -> dict | None:
+    with connect() as conn:
+        current = conn.execute(
+            "SELECT id FROM feedback_reports WHERE id = %s", (report_id,)
+        ).fetchone()
+        if not current:
+            return None
+        conn.execute(
+            "UPDATE feedback_reports SET status = %s, updated_at = %s WHERE id = %s",
+            (status, _now(), report_id),
+        )
+        conn.commit()
+    return get_feedback(report_id)
+
+
 def reset_scores() -> None:
     with connect() as conn:
-        conn.execute("TRUNCATE campaign_scores, daily_scores, players CASCADE")
+        conn.execute(
+            "TRUNCATE feedback_reports, campaign_scores, daily_scores, players CASCADE"
+        )
         conn.commit()
