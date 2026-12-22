@@ -32,10 +32,10 @@ services:
       timeout: 5s
       retries: 12
 
-  web:
+  frontend:
     build:
       context: .
-      dockerfile: docker/web.Dockerfile
+      dockerfile: docker/frontend.Dockerfile
     ports:
       - "8080:80"
     depends_on:

@@ -1,9 +1,9 @@
-FROM node:22-alpine AS webbuild
+FROM node:22-alpine AS frontendbuild
 
 WORKDIR /src
-COPY web/package.json web/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY web ./
+COPY frontend ./
 COPY media ../media
 RUN npm run build
 
@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend ./backend
 COPY migrations ./migrations
-COPY --from=webbuild /src/dist ./web/dist
+COPY --from=frontendbuild /src/dist ./frontend/dist
 
 EXPOSE 8000
 
