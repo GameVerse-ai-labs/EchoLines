@@ -1,4 +1,4 @@
-"""Echo Lines FastAPI backend: names, scores, and leaderboard."""
+"""Echo Lines FastAPI backend: names, scores, leaderboard, and feedback."""
 
 from __future__ import annotations
 
@@ -41,6 +41,16 @@ class ScoreIn(BaseModel):
     day: str | None = None
     pingsUsed: int | None = Field(default=None, ge=1, le=20)
     timeSeconds: float | None = Field(default=None, ge=0, le=3600)
+
+
+class FeedbackIn(BaseModel):
+    playerId: str
+    kind: str
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class FeedbackStatusIn(BaseModel):
+    status: str
 
 
 def validate_name(name: str) -> str:
@@ -100,6 +110,50 @@ def submit_score(body: ScoreIn) -> dict:
 @app.get("/api/leaderboard")
 def read_leaderboard() -> dict:
     return {"players": db.leaderboard()}
+
+
+def validate_feedback_message(message: str) -> str:
+    cleaned = " ".join(message.strip().split())
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Describe the bug or issue.")
+    if len(cleaned) > 2000:
+        raise HTTPException(status_code=400, detail="Feedback must be 2000 characters or fewer.")
+    return cleaned
+
+
+@app.post("/api/feedback")
+def create_feedback(body: FeedbackIn) -> dict:
+    if body.kind not in db.FEEDBACK_KINDS:
+        raise HTTPException(status_code=400, detail="kind must be bug or issue.")
+    report = db.create_feedback(body.playerId, body.kind, validate_feedback_message(body.message))
+    if not report:
+        raise HTTPException(status_code=404, detail="Player not found.")
+    return report
+
+
+@app.get("/api/feedback")
+def read_feedback(status: str | None = None) -> dict:
+    if status and status not in db.FEEDBACK_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be open, in_progress, or closed.")
+    return {"reports": db.list_feedback(status)}
+
+
+@app.get("/api/feedback/{report_id}")
+def read_feedback_report(report_id: str) -> dict:
+    report = db.get_feedback(report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Feedback report not found.")
+    return report
+
+
+@app.patch("/api/feedback/{report_id}")
+def patch_feedback_status(report_id: str, body: FeedbackStatusIn) -> dict:
+    if body.status not in db.FEEDBACK_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be open, in_progress, or closed.")
+    report = db.update_feedback_status(report_id, body.status)
+    if not report:
+        raise HTTPException(status_code=404, detail="Feedback report not found.")
+    return report
 
 
 def static_root() -> Path:

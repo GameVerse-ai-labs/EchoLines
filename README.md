@@ -41,6 +41,18 @@ Every player must enter a name before the menu, campaign, or Daily Echo. Names a
 
 The backend reads `DATABASE_URL`. Docker Compose sets it to the Postgres service.
 
+## Feedback
+
+After a player enters a name, a **FEEDBACK** button sits at the bottom left of the game screen. Clicking it opens a form where the player can report a bug or another issue and describe what happened.
+
+Each report is stored in Postgres through FastAPI and starts with status `open`.
+
+- `open` — newly submitted, waiting to be handled
+- `in_progress` — someone is working on it
+- `closed` — the report is finished
+
+Players can submit reports from the game. Status changes go through `PATCH /api/feedback/{id}`. `GET /api/feedback?status=open` lists reports in that status.
+
 ## Original rules
 
 | Action | Touch | Keyboard |

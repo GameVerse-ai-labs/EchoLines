@@ -41,6 +41,20 @@ export interface ScorePayload {
   timeSeconds?: number;
 }
 
+export type FeedbackKind = "bug" | "issue";
+export type FeedbackStatus = "open" | "in_progress" | "closed";
+
+export interface FeedbackReport {
+  id: string;
+  playerId: string;
+  playerName: string;
+  kind: FeedbackKind;
+  message: string;
+  status: FeedbackStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProgressStore {
   stars: Record<string, number>;
   daily: Record<string, number>;
