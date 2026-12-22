@@ -1,0 +1,27 @@
+html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+canvas{display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#gate,#board{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;
+  background:#000;font-family:ui-monospace,Menlo,Consolas,monospace;color:#8ff;padding:24px;box-sizing:border-box}
+#gate[hidden],#board[hidden]{display:none}
+.panel{width:min(420px,100%);text-align:center}
+.panel h1{margin:0 0 8px;font-size:28px;letter-spacing:8px;font-weight:600;text-shadow:0 0 18px #8ff}
+.panel p{margin:0 0 18px;color:rgba(160,220,255,0.75);letter-spacing:1px;font-size:13px}
+#nameForm{display:flex;flex-direction:column;gap:12px}
+#playerName{background:#05080c;border:1.5px solid rgba(200,240,255,0.7);color:#dff;border-radius:10px;
+  padding:14px 12px;font:600 16px ui-monospace,Menlo,Consolas,monospace;text-align:center;outline:none}
+#playerName:focus{box-shadow:0 0 12px rgba(140,240,255,0.45)}
+#nameForm button,#boardClose,.tools a,.tools button{background:rgba(255,255,255,0.06);border:1.5px solid rgba(200,240,255,0.8);
+  color:rgba(200,240,255,0.9);border-radius:10px;padding:14px;font:600 15px ui-monospace,Menlo,Consolas,monospace;
+  letter-spacing:2px;cursor:pointer;text-decoration:none;display:inline-block}
+#gateError{min-height:18px;margin-top:12px;color:#f88;font-size:13px}
+#boardList,#toolsBoard{list-style:none;margin:0 0 16px;padding:0;max-height:50vh;overflow:auto;text-align:left}
+#boardList li,#toolsBoard li{display:flex;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid rgba(255,255,255,0.08);
+  color:#dff;font-size:14px}
+#boardList .rank,#toolsBoard .rank{color:#fe8;width:2.2em}
+#boardEmpty,#toolsEmpty{color:rgba(255,255,255,0.45);margin:12px 0 18px}
+body.tools{overflow:auto}
+.tools{min-height:100%;display:flex;align-items:flex-start;justify-content:center;padding:40px 24px;box-sizing:border-box;
+  font-family:ui-monospace,Menlo,Consolas,monospace;color:#8ff}
+.tools .panel{width:min(560px,100%)}
+#healthStatus{color:#8f8;margin-bottom:18px}
+.tools-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:8px}

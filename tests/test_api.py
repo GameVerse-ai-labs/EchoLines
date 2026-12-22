@@ -1,0 +1,89 @@
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+
+def client() -> TestClient:
+    return TestClient(app)
+
+
+def test_health_and_index():
+    with client() as test_client:
+        assert test_client.get("/api/health").json() == {"ok": True, "database": "postgres"}
+        page = test_client.get("/")
+        assert page.status_code == 200
+        assert "Echo Lines" in page.text
+        assert "player name" in page.text.lower()
+
+
+def test_rejects_blank_and_invalid_names():
+    with client() as test_client:
+        assert test_client.post("/api/players", json={"name": "   "}).status_code == 400
+        assert test_client.post("/api/players", json={"name": "@@@"}).status_code == 400
+
+
+def test_register_resume_and_unique_names():
+    with client() as test_client:
+        first = test_client.post("/api/players", json={"name": "Ada Lovelace"}).json()
+        assert first["created"] is True
+        assert first["name"] == "Ada Lovelace"
+        again = test_client.post("/api/players", json={"name": "  ada   lovelace "}).json()
+        assert again["created"] is False
+        assert again["id"] == first["id"]
+        other = test_client.post("/api/players", json={"name": "Grace"}).json()
+        assert other["id"] != first["id"]
+
+
+def test_scores_keep_best_and_rank_all_players():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        grace = test_client.post("/api/players", json={"name": "Grace"}).json()
+        test_client.post("/api/players", json={"name": "Idle"})
+
+        low = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 1, "pingsUsed": 3},
+        ).json()
+        assert low["totalStars"] == 1
+        high = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 3, "pingsUsed": 1},
+        ).json()
+        assert high["stars"]["0"] == 3
+        worse = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 2, "pingsUsed": 2},
+        ).json()
+        assert worse["stars"]["0"] == 3
+
+        test_client.post(
+            "/api/scores",
+            json={"playerId": grace["id"], "kind": "campaign", "level": 0, "stars": 2, "pingsUsed": 2},
+        )
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": grace["id"],
+                "kind": "daily",
+                "day": "2026-12-21",
+                "stars": 3,
+                "pingsUsed": 1,
+            },
+        )
+
+        board = test_client.get("/api/leaderboard").json()["players"]
+        names = [row["name"] for row in board]
+        assert names == ["Ada", "Grace", "Idle"]
+        assert board[0]["totalStars"] == 3
+        assert board[1]["dailyStars"] == 3
+        assert board[2]["totalStars"] == 0
+        assert [row["rank"] for row in board] == [1, 2, 3]
+
+
+def test_unknown_player_score():
+    with client() as test_client:
+        res = test_client.post(
+            "/api/scores",
+            json={"playerId": "missing", "kind": "campaign", "level": 0, "stars": 1},
+        )
+        assert res.status_code == 404
