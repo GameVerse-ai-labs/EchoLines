@@ -253,9 +253,25 @@ def leaderboard() -> list[dict]:
 
 FEEDBACK_KINDS = ("bug", "issue")
 FEEDBACK_STATUSES = ("open", "in_progress", "closed")
+FEEDBACK_COLUMNS = """
+    f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
+    f.created_at, f.updated_at, f.pull_request_url, f.merge_commit,
+    f.feature_commit, f.changed_files
+"""
 
 
 def feedback_payload(row: dict) -> dict:
+    fix = None
+    if row.get("pull_request_url"):
+        files = row.get("changed_files") or []
+        if isinstance(files, str):
+            files = []
+        fix = {
+            "pullRequestUrl": row["pull_request_url"],
+            "mergeCommit": row["merge_commit"],
+            "featureCommit": row["feature_commit"],
+            "changedFiles": list(files),
+        }
     return {
         "id": row["id"],
         "playerId": row["player_id"],
@@ -265,6 +281,7 @@ def feedback_payload(row: dict) -> dict:
         "status": row["status"],
         "createdAt": row["created_at"].isoformat(),
         "updatedAt": row["updated_at"].isoformat(),
+        "fix": fix,
     }
 
 
@@ -285,9 +302,8 @@ def create_feedback(player_id: str, kind: str, message: str) -> dict | None:
         )
         conn.commit()
         row = conn.execute(
-            """
-            SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
-                   f.created_at, f.updated_at
+            f"""
+            SELECT {FEEDBACK_COLUMNS}
             FROM feedback_reports f
             JOIN players p ON p.id = f.player_id
             WHERE f.id = %s
@@ -299,9 +315,8 @@ def create_feedback(player_id: str, kind: str, message: str) -> dict | None:
 
 
 def list_feedback(status: str | None = None) -> list[dict]:
-    query = """
-        SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
-               f.created_at, f.updated_at
+    query = f"""
+        SELECT {FEEDBACK_COLUMNS}
         FROM feedback_reports f
         JOIN players p ON p.id = f.player_id
     """
@@ -317,9 +332,8 @@ def list_feedback(status: str | None = None) -> list[dict]:
 def get_feedback(report_id: str) -> dict | None:
     with connect() as conn:
         row = conn.execute(
-            """
-            SELECT f.id, f.player_id, p.name AS player_name, f.kind, f.message, f.status,
-                   f.created_at, f.updated_at
+            f"""
+            SELECT {FEEDBACK_COLUMNS}
             FROM feedback_reports f
             JOIN players p ON p.id = f.player_id
             WHERE f.id = %s
@@ -330,16 +344,52 @@ def get_feedback(report_id: str) -> dict | None:
 
 
 def update_feedback_status(report_id: str, status: str) -> dict | None:
+    return update_feedback(report_id, status=status)
+
+
+def update_feedback(
+    report_id: str,
+    status: str | None = None,
+    fix: dict | None = None,
+) -> dict | None:
+    from psycopg.types.json import Json
+
     with connect() as conn:
         current = conn.execute(
-            "SELECT id FROM feedback_reports WHERE id = %s", (report_id,)
+            "SELECT id, status FROM feedback_reports WHERE id = %s", (report_id,)
         ).fetchone()
         if not current:
             return None
-        conn.execute(
-            "UPDATE feedback_reports SET status = %s, updated_at = %s WHERE id = %s",
-            (status, _now(), report_id),
-        )
+        next_status = status or current["status"]
+        if fix is not None and next_status != "closed":
+            raise ValueError("A code fix can be stored only on a closed ticket.")
+        if fix is None:
+            conn.execute(
+                "UPDATE feedback_reports SET status = %s, updated_at = %s WHERE id = %s",
+                (next_status, _now(), report_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE feedback_reports
+                SET status = %s,
+                    pull_request_url = %s,
+                    merge_commit = %s,
+                    feature_commit = %s,
+                    changed_files = %s,
+                    updated_at = %s
+                WHERE id = %s
+                """,
+                (
+                    next_status,
+                    fix["pullRequestUrl"],
+                    fix["mergeCommit"],
+                    fix["featureCommit"],
+                    Json(fix["changedFiles"]),
+                    _now(),
+                    report_id,
+                ),
+            )
         conn.commit()
     return get_feedback(report_id)
 

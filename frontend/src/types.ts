@@ -49,6 +49,13 @@ export interface ScorePayload {
 export type FeedbackKind = "bug" | "issue";
 export type FeedbackStatus = "open" | "in_progress" | "closed";
 
+export interface FeedbackFix {
+  pullRequestUrl: string;
+  mergeCommit: string;
+  featureCommit: string;
+  changedFiles: string[];
+}
+
 export interface FeedbackReport {
   id: string;
   playerId: string;
@@ -58,6 +65,7 @@ export interface FeedbackReport {
   status: FeedbackStatus;
   createdAt: string;
   updatedAt: string;
+  fix: FeedbackFix | null;
 }
 
 export interface ProgressStore {

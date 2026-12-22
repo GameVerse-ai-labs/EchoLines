@@ -71,6 +71,8 @@ Each report is stored in Postgres through FastAPI and starts with status `open`.
 
 Players can submit reports from the game. Status changes go through `PATCH /api/feedback/{id}`. `GET /api/feedback?status=open` lists reports in that status.
 
+A closed ticket can store the code that fixed it. `PATCH /api/feedback/{id}` accepts a `fix` object with `pullRequestUrl`, `mergeCommit`, `featureCommit`, and `changedFiles`. The ticket must already be closed, or the same request must set `status` to `closed`. `GET /api/feedback/{id}` returns that `fix`, or `null` when no code is linked. Linking a fix does not reopen the ticket.
+
 ## Original rules
 
 | Action | Touch | Keyboard |
