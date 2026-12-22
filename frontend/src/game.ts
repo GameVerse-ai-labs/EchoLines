@@ -1,5 +1,6 @@
 import { api, escapeHtml } from "./api";
 import type { FeedbackKind, FeedbackReport, GameState, LeaderboardRow, LevelDef, PlayerRecord, ProgressStore, ScorePayload, World } from "./types";
+import { genWeekly, isoWeekKey } from "./weekly";
 import "./types";
 
 function mustEl<T extends HTMLElement>(id: string): T {
@@ -21,7 +22,7 @@ cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* ---------- save / names / leaderboard ---------- */
 const NAME_STORE='echolines.player';
-let store: ProgressStore={stars:{},daily:{}};
+let store: ProgressStore={stars:{},daily:{},weekly:{}};
 let currentPlayer: PlayerRecord|null=null;
 const gateEl=mustEl<HTMLElement>('gate');
 const boardEl=mustEl<HTMLElement>('board');
@@ -42,6 +43,7 @@ function applyPlayer(p: PlayerRecord){
   currentPlayer=p;
   store.stars=p.stars||{};
   store.daily=p.daily||{};
+  store.weekly=p.weekly||{};
   save();
 }
 async function submitName(name: string){
@@ -70,7 +72,7 @@ async function openLeaderboard(){
     for(const row of rows){
       const li=document.createElement('li');
       li.innerHTML='<span><span class="rank">'+row.rank+'</span> '+escapeHtml(row.name)+'</span>'+
-        '<span>★ '+row.totalStars+' · daily '+row.dailyStars+'</span>';
+        '<span>★ '+row.totalStars+' · daily '+row.dailyStars+' · weekly '+row.weeklyStars+'</span>';
       boardList.appendChild(li);
     }
   }catch(e){
@@ -79,7 +81,7 @@ async function openLeaderboard(){
   }
 }
 function switchPlayer(){
-  currentPlayer=null;store={stars:{},daily:{}};
+  currentPlayer=null;store={stars:{},daily:{},weekly:{}};
   boardEl.hidden=true;feedbackEl.hidden=true;gateEl.hidden=false;state='menu';
   syncFeedbackButton();
   nameInput.focus();
@@ -287,7 +289,7 @@ function loadLevel(def: LevelDef){
   layout();
   startT=performance.now()/1000;state='play';
   toast={text:'WORLD '+(def.w+1)+' — '+WORLDS[def.w].name,t:0};
-  window.claude?.hot?.snapshot?.(()=>({lvl:def.daily?'daily':LEVELS.indexOf(def)}));
+  window.claude?.hot?.snapshot?.(()=>({lvl:def.weekly?'weekly':def.daily?'daily':LEVELS.indexOf(def)}));
 }
 function doPing(){
   if(pingsLeft<=0){sThud();shake=6;return;}
@@ -310,7 +312,9 @@ function winLevel(){
   try{navigator.vibrate&&navigator.vibrate(30);}catch(e){}
   winStars=pingsUsed<=1?3:pingsUsed<=2?2:1;
   if(!cur)return;
-  if(cur.daily){const k=todayKey();if(!store.daily[k]||winStars>store.daily[k])store.daily[k]=winStars;save();
+  if(cur.weekly){const k=isoWeekKey();if(!store.weekly[k]||winStars>store.weekly[k])store.weekly[k]=winStars;save();
+    submitScore({kind:'weekly',week:k,stars:winStars,pingsUsed,timeSeconds:winTime});}
+  else if(cur.daily){const k=todayKey();if(!store.daily[k]||winStars>store.daily[k])store.daily[k]=winStars;save();
     submitScore({kind:'daily',day:k,stars:winStars,pingsUsed,timeSeconds:winTime});}
   else{const i=LEVELS.indexOf(cur);store.stars[String(i)]=Math.max(Number(store.stars[String(i)])||0,winStars);save();
     submitScore({kind:'campaign',level:i,stars:winStars,pingsUsed,timeSeconds:winTime});}
@@ -440,16 +444,22 @@ function drawMenu(){
   glowText('ECHO',cx,H*0.22,big,'#8ff','center',10);
   glowText('LINES',cx,H*0.22+big*1.05,big,'#8ff','center',10);
   glowText('trace the dark',cx,H*0.22+big*1.9,14,'rgba(160,220,255,0.7)','center',4);
-  const bw=Math.min(260,W-60),bh=48,bx=cx-bw/2,by=Math.max(H*0.48,H*0.22+big*2.3);
-  if(currentPlayer)glowText(currentPlayer.name,cx,by-28,14,'rgba(180,255,220,0.9)','center',2);
+  const bw=Math.min(260,W-60),bh=Math.min(46,Math.max(38,H*0.058)),bx=cx-bw/2;
+  const taglineY=H*0.22+big*1.9;
+  const by=Math.max(taglineY+56,H*0.46);
+  const gap=bh+8;
+  if(currentPlayer)glowText(currentPlayer.name,cx,by-24,14,'rgba(180,255,220,0.9)','center',2);
   button('PLAY',bx,by,bw,bh,()=>{if(currentPlayer)state='levels';});
   const done=store.daily[todayKey()];
-  button(done?'DAILY ECHO  ✓':'DAILY ECHO',bx,by+58,bw,bh,()=>{if(currentPlayer)loadLevel(genDaily());},done?'#8f8':'#ffb');
-  button('LEADERBOARD',bx,by+116,bw,bh,()=>{openLeaderboard();});
-  button('SWITCH PLAYER',bx,by+174,bw,bh,()=>{switchPlayer();},'rgba(255,255,255,0.55)');
-  glowText('★ '+totalStars()+' / '+(LEVELS.length*3),cx,by+244,14,'rgba(255,230,140,0.8)','center',2);
-  glowText('tap = ping · drag = trace · walls kill',cx,H-40,12,'rgba(255,255,255,0.45)','center',1);
-  glowText('keyboard: space = ping · arrows/WASD = move',cx,H-20,11,'rgba(255,255,255,0.3)','center',0);
+  button(done?'DAILY ECHO  ✓':'DAILY ECHO',bx,by+gap,bw,bh,()=>{if(currentPlayer)loadLevel(genDaily());},done?'#8f8':'#ffb');
+  const weekDone=store.weekly[isoWeekKey()];
+  button(weekDone?'WEEKLY ECHO  ✓':'WEEKLY ECHO',bx,by+gap*2,bw,bh,()=>{if(currentPlayer)loadLevel(genWeekly());},weekDone?'#8f8':'#fd8');
+  button('LEADERBOARD',bx,by+gap*3,bw,bh,()=>{openLeaderboard();});
+  button('SWITCH PLAYER',bx,by+gap*4,bw,bh,()=>{switchPlayer();},'rgba(255,255,255,0.55)');
+  glowText('★ '+totalStars()+' / '+(LEVELS.length*3),cx,by+gap*5+8,14,'rgba(255,230,140,0.8)','center',2);
+  const hintY=W<520?H-86:H-40;
+  glowText('tap = ping · drag = trace · walls kill',cx,hintY,12,'rgba(255,255,255,0.45)','center',1);
+  glowText('keyboard: space = ping · arrows/WASD = move',cx,hintY+20,11,'rgba(255,255,255,0.3)','center',0);
 }
 function drawLevels(){
   glowText('CAMPAIGN',W/2,40,22,'#8ff','center',6);
@@ -525,13 +535,13 @@ function drawGame(now: number){
 
   // HUD (never mirrored)
   if(state==='play'||state==='dead'){
-    const title=(cur.daily?'DAILY · ':'LV '+(LEVELS.indexOf(cur)+1)+' · ')+cur.name.toUpperCase();
+    const title=(cur.weekly?cur.name:cur.daily?'DAILY · '+cur.name:'LV '+(LEVELS.indexOf(cur)+1)+' · '+cur.name).toUpperCase();
     glowText(title,16,26,13,`hsla(${hue},80%,75%,0.95)`,'left',1);
     for(let i=0;i<cur.pings;i++){ctx.beginPath();ctx.arc(24+i*18,52,5,0,7);
       ctx.fillStyle=i<pingsLeft?`hsla(${hue},90%,70%,0.95)`:'rgba(255,255,255,0.15)';ctx.fill();}
     glowText('pings left',24+cur.pings*18+4,52,11,'rgba(255,255,255,0.45)','left');
-    button('✕',W-54,14,40,40,()=>{state=cur?.daily?'menu':'levels';},'rgba(255,255,255,0.5)');
-    if(!cur.daily&&LEVELS.indexOf(cur)===0&&pingsUsed===0&&state==='play'){
+    button('✕',W-54,14,40,40,()=>{state=(cur?.daily||cur?.weekly)?'menu':'levels';},'rgba(255,255,255,0.5)');
+    if(!cur.daily&&!cur.weekly&&LEVELS.indexOf(cur)===0&&pingsUsed===0&&state==='play'){
       const a=Math.max(0,1-(now-startT)/6);
       if(a>0)glowText('tap to ping · drag to trace',W/2,H-30,13,`rgba(255,255,255,${a*0.7})`,'center',1);}
   }
@@ -545,13 +555,13 @@ function drawGame(now: number){
   }
   if(state==='win'){
     ctx.fillStyle='rgba(0,0,0,0.78)';ctx.fillRect(0,0,W,H);
-    glowText(cur.daily?'DAILY ECHO':'ECHO CLEARED',W/2,H*0.3,Math.min(24,W/16),'#8f8','center',6);
+    glowText(cur.weekly?'WEEKLY ECHO':cur.daily?'DAILY ECHO':'ECHO CLEARED',W/2,H*0.3,Math.min(24,W/16),'#8f8','center',6);
     let s='';for(let k=0;k<3;k++)s+=k<winStars?'★':'☆';
     glowText(s,W/2,H*0.3+52,34,'#fe8','center',8);
     glowText('pings used: '+pingsUsed+'   time: '+winTime.toFixed(1)+'s',W/2,H*0.3+96,13,'rgba(255,255,255,0.7)','center',1);
     const bw=Math.min(150,(W-60)/2),bx=W/2-bw-8,by=H*0.3+140;
     button('RETRY',bx,by,bw,50,()=>{if(cur)loadLevel(cur);});
-    const ni=cur.daily?-1:LEVELS.indexOf(cur)+1;
+    const ni=(cur.daily||cur.weekly)?-1:LEVELS.indexOf(cur)+1;
     if(ni>0&&ni<LEVELS.length)button('NEXT',W/2+8,by,bw,50,()=>loadLevel(LEVELS[ni]),'#8f8');
     else button('MENU',W/2+8,by,bw,50,()=>{state='menu';});
   }
@@ -561,6 +571,7 @@ addEventListener('resize',resize);resize();
 function start(data?: {lvl?: string | number}){
   if(currentPlayer&&data&&data.lvl!==undefined){
     if(data.lvl==='daily')loadLevel(genDaily());
+    else if(data.lvl==='weekly')loadLevel(genWeekly());
     else if(LEVELS[data.lvl])loadLevel(LEVELS[data.lvl]);
   }
   requestAnimationFrame(frame);

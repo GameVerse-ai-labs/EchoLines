@@ -12,6 +12,7 @@ export interface LevelDef {
   grid: string[];
   mirror?: boolean;
   daily?: boolean;
+  weekly?: boolean;
 }
 
 export interface PlayerRecord {
@@ -19,8 +20,10 @@ export interface PlayerRecord {
   name: string;
   stars: Record<string, number>;
   daily: Record<string, number>;
+  weekly: Record<string, number>;
   totalStars: number;
   dailyStars: number;
+  weeklyStars: number;
   created?: boolean;
 }
 
@@ -29,14 +32,16 @@ export interface LeaderboardRow {
   name: string;
   totalStars: number;
   dailyStars: number;
+  weeklyStars: number;
   rank: number;
 }
 
 export interface ScorePayload {
-  kind: "campaign" | "daily";
+  kind: "campaign" | "daily" | "weekly";
   stars: number;
   level?: number;
   day?: string;
+  week?: string;
   pingsUsed?: number;
   timeSeconds?: number;
 }
@@ -58,6 +63,7 @@ export interface FeedbackReport {
 export interface ProgressStore {
   stars: Record<string, number>;
   daily: Record<string, number>;
+  weekly: Record<string, number>;
 }
 
 interface ClaudeHot {
