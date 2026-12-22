@@ -201,8 +201,42 @@ def test_feedback_reports_start_open_and_can_change_status():
             f"/api/feedback/{report['id']}", json={"status": "closed"}
         ).json()
         assert closed["status"] == "closed"
+        assert closed["fix"] is None
         still_open = test_client.get("/api/feedback", params={"status": "open"}).json()["reports"]
         assert [row["id"] for row in still_open] == [issue["id"]]
+
+
+def test_closed_feedback_can_store_the_fix():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        report = test_client.post(
+            "/api/feedback",
+            json={"playerId": ada["id"], "kind": "issue", "message": "Add a weekly echo."},
+        ).json()
+        other = test_client.post(
+            "/api/feedback",
+            json={"playerId": ada["id"], "kind": "bug", "message": "Leave this report alone."},
+        ).json()
+        fix = {
+            "pullRequestUrl": "https://github.com/GameVerse-ai-labs/EchoLines/pull/4",
+            "mergeCommit": "9c700f3ac6d3d24954063db08548245b4f93b376",
+            "featureCommit": "1ef77624a08498a3e46389a0d82fce4bf8b929b4",
+            "changedFiles": ["frontend/src/weekly.ts", "migrations/003_weekly.sql"],
+        }
+        blocked = test_client.patch(f"/api/feedback/{report['id']}", json={"fix": fix})
+        assert blocked.status_code == 400
+        closed = test_client.patch(
+            f"/api/feedback/{report['id']}", json={"status": "closed", "fix": fix}
+        ).json()
+        assert closed["status"] == "closed"
+        assert closed["fix"] == fix
+        again = test_client.get(f"/api/feedback/{report['id']}").json()
+        assert again["status"] == "closed"
+        assert again["fix"]["mergeCommit"] == fix["mergeCommit"]
+        untouched = test_client.get(f"/api/feedback/{other['id']}").json()
+        assert untouched["status"] == "open"
+        assert untouched["fix"] is None
+        assert untouched["message"] == "Leave this report alone."
 
 
 def test_feedback_rejects_bad_input():
@@ -236,6 +270,21 @@ def test_feedback_rejects_bad_input():
         assert (
             test_client.patch(
                 f"/api/feedback/{report['id']}", json={"status": "done"}
+            ).status_code
+            == 400
+        )
+        test_client.patch(f"/api/feedback/{report['id']}", json={"status": "closed"})
+        assert (
+            test_client.patch(
+                f"/api/feedback/{report['id']}",
+                json={
+                    "fix": {
+                        "pullRequestUrl": "https://example.com/pull/4",
+                        "mergeCommit": "9c700f3ac6d3d24954063db08548245b4f93b376",
+                        "featureCommit": "1ef77624a08498a3e46389a0d82fce4bf8b929b4",
+                        "changedFiles": ["frontend/src/weekly.ts"],
+                    }
+                },
             ).status_code
             == 400
         )

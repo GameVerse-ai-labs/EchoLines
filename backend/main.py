@@ -51,8 +51,16 @@ class FeedbackIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
 
 
+class FeedbackFixIn(BaseModel):
+    pullRequestUrl: str
+    mergeCommit: str
+    featureCommit: str
+    changedFiles: list[str] = Field(min_length=1, max_length=200)
+
+
 class FeedbackStatusIn(BaseModel):
-    status: str
+    status: str | None = None
+    fix: FeedbackFixIn | None = None
 
 
 def validate_name(name: str) -> str:
@@ -156,11 +164,49 @@ def read_feedback_report(report_id: str) -> dict:
     return report
 
 
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+PR_URL_RE = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$")
+FILE_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def validate_feedback_fix(fix: FeedbackFixIn) -> dict:
+    if not PR_URL_RE.match(fix.pullRequestUrl):
+        raise HTTPException(status_code=400, detail="pullRequestUrl must be a GitHub pull request URL.")
+    if not COMMIT_RE.match(fix.mergeCommit) or not COMMIT_RE.match(fix.featureCommit):
+        raise HTTPException(status_code=400, detail="Commits must be 40-character lowercase SHAs.")
+    files: list[str] = []
+    for path in fix.changedFiles:
+        cleaned = path.strip()
+        if (
+            not cleaned
+            or cleaned.startswith("/")
+            or ".." in cleaned.split("/")
+            or not FILE_RE.match(cleaned)
+        ):
+            raise HTTPException(status_code=400, detail="changedFiles must be repository paths.")
+        if cleaned not in files:
+            files.append(cleaned)
+    if not files:
+        raise HTTPException(status_code=400, detail="changedFiles must list the files from the fix.")
+    return {
+        "pullRequestUrl": fix.pullRequestUrl,
+        "mergeCommit": fix.mergeCommit,
+        "featureCommit": fix.featureCommit,
+        "changedFiles": files,
+    }
+
+
 @app.patch("/api/feedback/{report_id}")
 def patch_feedback_status(report_id: str, body: FeedbackStatusIn) -> dict:
-    if body.status not in db.FEEDBACK_STATUSES:
+    if body.status is None and body.fix is None:
+        raise HTTPException(status_code=400, detail="Provide a status, a fix, or both.")
+    if body.status is not None and body.status not in db.FEEDBACK_STATUSES:
         raise HTTPException(status_code=400, detail="status must be open, in_progress, or closed.")
-    report = db.update_feedback_status(report_id, body.status)
+    fix = validate_feedback_fix(body.fix) if body.fix else None
+    try:
+        report = db.update_feedback(report_id, status=body.status, fix=fix)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not report:
         raise HTTPException(status_code=404, detail="Feedback report not found.")
     return report
