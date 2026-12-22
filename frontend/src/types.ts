@@ -15,6 +15,20 @@ export interface LevelDef {
   weekly?: boolean;
 }
 
+export interface PlayerCosmetics {
+  color: string;
+  shape: string;
+  owned: string[];
+}
+
+export interface ShopItem {
+  id: string;
+  slot: "color" | "shape";
+  name: string;
+  cost: number;
+  hue: number | null;
+}
+
 export interface PlayerRecord {
   id: string;
   name: string;
@@ -24,6 +38,10 @@ export interface PlayerRecord {
   totalStars: number;
   dailyStars: number;
   weeklyStars: number;
+  echoes: number;
+  listed?: boolean;
+  cosmetics: PlayerCosmetics;
+  echoesAwarded?: number;
   created?: boolean;
 }
 

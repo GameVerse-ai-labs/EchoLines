@@ -38,6 +38,21 @@ Every player must enter a name before the menu, campaign, Daily Echo, or Weekly 
 - The same name (ignoring case and extra spaces) resumes that player and their saved stars.
 - Campaign stars, Daily Echo stars, and Weekly Echo stars are stored per player. Only a better star count replaces an older one.
 - The leaderboard lists every registered player, ranked by campaign stars, then Daily Echo stars, then Weekly Echo stars, then name.
+- The test names Browser Check and Deploy Check stay off the leaderboard. Their player rows and feedback reports are kept.
+
+## Echoes and cosmetics
+
+Clearing a maze awards echoes. Only a better star count on that maze pays more, and the extra echoes are the difference from the previous best.
+
+| Clear | Echoes |
+|---|---|
+| Campaign level N (1–10) | `(8 + (N-1)×6) × stars` |
+| Daily Echo | `70 × stars` |
+| Weekly Echo | `(90 + tier×20) × stars`, with tier capped at 6 |
+
+Weekly Echo is the hardest clear and pays the most. A 3-star weekly clear at tier 0 awards 270 echoes. A 3-star Daily Echo awards 210. The last campaign level awards 186 for 3 stars.
+
+Players spend echoes in **SHOP** on the menu. World glow and the circle are free. Other colors cost 40 or 55 echoes. Diamond, square, and ring cost 50. Star costs 70. Bought colors and shapes stay with the player and change the spark drawn in the maze.
 
 ## Weekly Echo
 

@@ -151,6 +151,97 @@ def test_weekly_scores_keep_best_and_reject_bad_weeks():
         )
 
 
+def test_test_players_stay_off_the_leaderboard():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        browser = test_client.post("/api/players", json={"name": "Browser Check"}).json()
+        deploy = test_client.post("/api/players", json={"name": "Deploy Check"}).json()
+        assert browser["listed"] is False
+        assert deploy["listed"] is False
+        assert ada["listed"] is True
+        board = test_client.get("/api/leaderboard").json()["players"]
+        assert [row["name"] for row in board] == ["Ada"]
+        report = test_client.post(
+            "/api/feedback",
+            json={"playerId": browser["id"], "kind": "bug", "message": "Public URL check"},
+        ).json()
+        assert report["playerName"] == "Browser Check"
+        assert report["status"] == "open"
+
+
+def test_echoes_pay_by_difficulty_and_buy_cosmetics():
+    with client() as test_client:
+        ada = test_client.post("/api/players", json={"name": "Ada"}).json()
+        assert ada["echoes"] == 0
+        assert ada["cosmetics"]["color"] == "world"
+        assert ada["cosmetics"]["shape"] == "circle"
+
+        campaign = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 1, "pingsUsed": 3},
+        ).json()
+        assert campaign["echoesAwarded"] == 8
+        better = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 3, "pingsUsed": 1},
+        ).json()
+        assert better["echoesAwarded"] == 16
+        assert better["echoes"] == 24
+        again = test_client.post(
+            "/api/scores",
+            json={"playerId": ada["id"], "kind": "campaign", "level": 0, "stars": 2, "pingsUsed": 2},
+        ).json()
+        assert again["echoesAwarded"] == 0
+        assert again["echoes"] == 24
+
+        daily = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": ada["id"],
+                "kind": "daily",
+                "day": "2026-12-21",
+                "stars": 3,
+                "pingsUsed": 1,
+            },
+        ).json()
+        assert daily["echoesAwarded"] == 210
+        weekly = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": ada["id"],
+                "kind": "weekly",
+                "week": "2026-W52",
+                "stars": 3,
+                "pingsUsed": 1,
+            },
+        ).json()
+        assert weekly["echoesAwarded"] == 270
+        assert weekly["echoes"] == 24 + 210 + 270
+
+        shop = test_client.get("/api/shop").json()["items"]
+        assert {item["id"] for item in shop} >= {"world", "cyan", "circle", "star"}
+        poor = test_client.post("/api/players", json={"name": "Idle"}).json()
+        assert (
+            test_client.post(
+                "/api/shop/buy", json={"playerId": poor["id"], "itemId": "cyan"}
+            ).status_code
+            == 400
+        )
+        bought = test_client.post(
+            "/api/shop/buy", json={"playerId": ada["id"], "itemId": "cyan"}
+        ).json()
+        assert "cyan" in bought["cosmetics"]["owned"]
+        assert bought["echoes"] == weekly["echoes"] - 40
+        equipped = test_client.post(
+            "/api/shop/equip", json={"playerId": ada["id"], "color": "cyan", "shape": "circle"}
+        ).json()
+        assert equipped["cosmetics"]["color"] == "cyan"
+        blocked = test_client.post(
+            "/api/shop/equip", json={"playerId": ada["id"], "shape": "star"}
+        )
+        assert blocked.status_code == 400
+
+
 def test_unknown_player_score():
     with client() as test_client:
         res = test_client.post(

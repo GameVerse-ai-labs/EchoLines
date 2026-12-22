@@ -1,5 +1,5 @@
 import { api, escapeHtml } from "./api";
-import type { FeedbackKind, FeedbackReport, GameState, LeaderboardRow, LevelDef, PlayerRecord, ProgressStore, ScorePayload, World } from "./types";
+import type { FeedbackKind, FeedbackReport, GameState, LeaderboardRow, LevelDef, PlayerRecord, ProgressStore, ScorePayload, ShopItem, World } from "./types";
 import { genWeekly, isoWeekKey } from "./weekly";
 import "./types";
 
@@ -35,7 +35,16 @@ const feedbackBtn=mustEl<HTMLButtonElement>('feedbackBtn');
 const feedbackForm=mustEl<HTMLFormElement>('feedbackForm');
 const feedbackMessage=mustEl<HTMLTextAreaElement>('feedbackMessage');
 const feedbackStatus=mustEl<HTMLElement>('feedbackStatus');
-function overlayOpen(){return !gateEl.hidden||!boardEl.hidden||!feedbackEl.hidden;}
+const shopEl=mustEl<HTMLElement>('shop');
+const shopBalance=mustEl<HTMLElement>('shopBalance');
+const shopColors=mustEl<HTMLElement>('shopColors');
+const shopShapes=mustEl<HTMLElement>('shopShapes');
+const shopStatus=mustEl<HTMLElement>('shopStatus');
+let lastEchoesAwarded=0;
+let overlayGuardUntil=0;
+function overlayOpen(){return !gateEl.hidden||!boardEl.hidden||!feedbackEl.hidden||!shopEl.hidden;}
+function guardOverlayClick(){overlayGuardUntil=performance.now()+450;}
+function overlayClickGuarded(){return performance.now()<overlayGuardUntil;}
 function syncFeedbackButton(){feedbackBtn.hidden=!currentPlayer||overlayOpen();}
 function save(){try{localStorage.setItem(NAME_STORE,JSON.stringify({id:currentPlayer&&currentPlayer.id,name:currentPlayer&&currentPlayer.name}))}catch(e){}}
 function totalStars(){return Object.values(store.stars).reduce((a,b)=>a+(Number(b)||0),0)}
@@ -44,6 +53,8 @@ function applyPlayer(p: PlayerRecord){
   store.stars=p.stars||{};
   store.daily=p.daily||{};
   store.weekly=p.weekly||{};
+  if(!currentPlayer.cosmetics)currentPlayer.cosmetics={color:'world',shape:'circle',owned:['world','circle']};
+  if(typeof currentPlayer.echoes!=='number')currentPlayer.echoes=0;
   save();
 }
 async function submitName(name: string){
@@ -59,9 +70,11 @@ async function submitScore(payload: ScorePayload){
     const player=await api<PlayerRecord>('/api/scores',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(Object.assign({playerId:currentPlayer.id},payload))});
     applyPlayer(player);
+    lastEchoesAwarded=player.echoesAwarded||0;
   }catch(e){}
 }
 async function openLeaderboard(){
+  guardOverlayClick();
   boardEl.hidden=false;
   boardList.innerHTML='';
   boardEmpty.hidden=true;
@@ -82,12 +95,91 @@ async function openLeaderboard(){
 }
 function switchPlayer(){
   currentPlayer=null;store={stars:{},daily:{},weekly:{}};
-  boardEl.hidden=true;feedbackEl.hidden=true;gateEl.hidden=false;state='menu';
+  boardEl.hidden=true;feedbackEl.hidden=true;shopEl.hidden=true;gateEl.hidden=false;state='menu';
   syncFeedbackButton();
   nameInput.focus();
 }
+function cosmeticHue(fallback: number){
+  const color=currentPlayer?.cosmetics?.color||'world';
+  const hues: Record<string, number>={cyan:190,gold:45,rose:330,lime:120,violet:280};
+  return color!=='world'&&hues[color]!=null?hues[color]:fallback;
+}
+function traceSpark(x: number,y: number,r: number,shape: string){
+  ctx.beginPath();
+  if(shape==='square'){ctx.rect(x-r*0.72,y-r*0.72,r*1.44,r*1.44);return;}
+  if(shape==='diamond'){ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();return;}
+  if(shape==='ring'){ctx.arc(x,y,r,0,Math.PI*2);ctx.arc(x,y,r*0.42,0,Math.PI*2,true);return;}
+  if(shape==='star'){
+    for(let i=0;i<10;i++){
+      const ang=-Math.PI/2+i*Math.PI/5,rad=i%2===0?r:r*0.45;
+      const px=x+Math.cos(ang)*rad,py=y+Math.sin(ang)*rad;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }
+    ctx.closePath();return;
+  }
+  ctx.arc(x,y,r,0,7);
+}
+function renderShopItems(items: ShopItem[], slot: 'color'|'shape', host: HTMLElement){
+  host.innerHTML='';
+  const owned=new Set(currentPlayer?.cosmetics?.owned||[]);
+  const equipped=slot==='color'?currentPlayer?.cosmetics?.color:currentPlayer?.cosmetics?.shape;
+  for(const item of items.filter(row=>row.slot===slot)){
+    const button=document.createElement('button');
+    button.type='button';
+    const have=owned.has(item.id)||item.cost===0;
+    button.textContent=have?(item.id===equipped?item.name+' · on':item.name):item.name+' · '+item.cost;
+    if(have)button.classList.add('owned');
+    if(item.id===equipped)button.classList.add('equipped');
+    button.addEventListener('click',()=>{void chooseCosmetic(item,have);});
+    host.appendChild(button);
+  }
+}
+async function openShop(){
+  if(!currentPlayer)return;
+  guardOverlayClick();
+  shopEl.hidden=false;
+  shopStatus.textContent='';
+  shopStatus.classList.remove('ok');
+  shopBalance.textContent=(currentPlayer.echoes||0)+' echoes';
+  syncFeedbackButton();
+  try{
+    const data=await api<{items:ShopItem[]}>('/api/shop');
+    renderShopItems(data.items||[],'color',shopColors);
+    renderShopItems(data.items||[],'shape',shopShapes);
+  }catch(err){
+    shopStatus.textContent=err instanceof Error?err.message:'Shop unavailable.';
+  }
+}
+function closeShop(){
+  shopEl.hidden=true;
+  syncFeedbackButton();
+}
+async function chooseCosmetic(item: ShopItem, owned: boolean){
+  if(!currentPlayer||overlayClickGuarded())return;
+  shopStatus.textContent='';
+  shopStatus.classList.remove('ok');
+  try{
+    if(!owned){
+      const bought=await api<PlayerRecord>('/api/shop/buy',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({playerId:currentPlayer.id,itemId:item.id})});
+      applyPlayer(bought);
+    }
+    const body=item.slot==='color'
+      ?{playerId:currentPlayer.id,color:item.id}
+      :{playerId:currentPlayer.id,shape:item.id};
+    const equipped=await api<PlayerRecord>('/api/shop/equip',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body)});
+    applyPlayer(equipped);
+    await openShop();
+    shopStatus.classList.add('ok');
+    shopStatus.textContent=item.name+' equipped.';
+  }catch(err){
+    shopStatus.textContent=err instanceof Error?err.message:'Could not update the shop.';
+  }
+}
 function openFeedback(){
   if(!currentPlayer)return;
+  guardOverlayClick();
   feedbackEl.hidden=false;
   feedbackStatus.textContent='';
   feedbackStatus.classList.remove('ok');
@@ -115,9 +207,10 @@ mustEl<HTMLFormElement>('nameForm').addEventListener('submit',async e=>{
   try{await submitName(nameInput.value);}
   catch(err){gateError.textContent=err instanceof Error?err.message:'Enter a valid player name.';}
 });
-mustEl<HTMLButtonElement>('boardClose').addEventListener('click',()=>{boardEl.hidden=true;syncFeedbackButton();});
+mustEl<HTMLButtonElement>('boardClose').addEventListener('click',()=>{if(overlayClickGuarded())return;boardEl.hidden=true;syncFeedbackButton();});
+mustEl<HTMLButtonElement>('shopClose').addEventListener('click',()=>{if(overlayClickGuarded())return;closeShop();});
 feedbackBtn.addEventListener('click',()=>{openFeedback();});
-mustEl<HTMLButtonElement>('feedbackClose').addEventListener('click',()=>{closeFeedback();});
+mustEl<HTMLButtonElement>('feedbackClose').addEventListener('click',()=>{if(overlayClickGuarded())return;closeFeedback();});
 feedbackForm.addEventListener('submit',async e=>{
   e.preventDefault();
   feedbackStatus.textContent='';
@@ -312,6 +405,7 @@ function winLevel(){
   try{navigator.vibrate&&navigator.vibrate(30);}catch(e){}
   winStars=pingsUsed<=1?3:pingsUsed<=2?2:1;
   if(!cur)return;
+  lastEchoesAwarded=0;
   if(cur.weekly){const k=isoWeekKey();if(!store.weekly[k]||winStars>store.weekly[k])store.weekly[k]=winStars;save();
     submitScore({kind:'weekly',week:k,stars:winStars,pingsUsed,timeSeconds:winTime});}
   else if(cur.daily){const k=todayKey();if(!store.daily[k]||winStars>store.daily[k])store.daily[k]=winStars;save();
@@ -444,19 +538,20 @@ function drawMenu(){
   glowText('ECHO',cx,H*0.22,big,'#8ff','center',10);
   glowText('LINES',cx,H*0.22+big*1.05,big,'#8ff','center',10);
   glowText('trace the dark',cx,H*0.22+big*1.9,14,'rgba(160,220,255,0.7)','center',4);
-  const bw=Math.min(260,W-60),bh=Math.min(46,Math.max(38,H*0.058)),bx=cx-bw/2;
+  const bw=Math.min(260,W-60),bh=Math.min(42,Math.max(32,H*0.05)),bx=cx-bw/2;
   const taglineY=H*0.22+big*1.9;
-  const by=Math.max(taglineY+56,H*0.46);
-  const gap=bh+8;
-  if(currentPlayer)glowText(currentPlayer.name,cx,by-24,14,'rgba(180,255,220,0.9)','center',2);
+  const by=Math.max(taglineY+48,H*0.40);
+  const gap=bh+6;
+  if(currentPlayer)glowText(currentPlayer.name+' · '+(currentPlayer.echoes||0)+' echoes',cx,by-22,14,'rgba(180,255,220,0.9)','center',2);
   button('PLAY',bx,by,bw,bh,()=>{if(currentPlayer)state='levels';});
   const done=store.daily[todayKey()];
   button(done?'DAILY ECHO  ✓':'DAILY ECHO',bx,by+gap,bw,bh,()=>{if(currentPlayer)loadLevel(genDaily());},done?'#8f8':'#ffb');
   const weekDone=store.weekly[isoWeekKey()];
   button(weekDone?'WEEKLY ECHO  ✓':'WEEKLY ECHO',bx,by+gap*2,bw,bh,()=>{if(currentPlayer)loadLevel(genWeekly());},weekDone?'#8f8':'#fd8');
-  button('LEADERBOARD',bx,by+gap*3,bw,bh,()=>{openLeaderboard();});
-  button('SWITCH PLAYER',bx,by+gap*4,bw,bh,()=>{switchPlayer();},'rgba(255,255,255,0.55)');
-  glowText('★ '+totalStars()+' / '+(LEVELS.length*3),cx,by+gap*5+8,14,'rgba(255,230,140,0.8)','center',2);
+  button('SHOP',bx,by+gap*3,bw,bh,()=>{openShop();},'#fd8');
+  button('LEADERBOARD',bx,by+gap*4,bw,bh,()=>{openLeaderboard();});
+  button('SWITCH PLAYER',bx,by+gap*5,bw,bh,()=>{switchPlayer();},'rgba(255,255,255,0.55)');
+  glowText('★ '+totalStars()+' / '+(LEVELS.length*3),cx,by+gap*6+6,14,'rgba(255,230,140,0.8)','center',2);
   const hintY=W<520?H-86:H-40;
   glowText('tap = ping · drag = trace · walls kill',cx,hintY,12,'rgba(255,255,255,0.45)','center',1);
   glowText('keyboard: space = ping · arrows/WASD = move',cx,hintY+20,11,'rgba(255,255,255,0.3)','center',0);
@@ -526,9 +621,11 @@ function drawGame(now: number){
   // player spark
   if(state!=='dead'){
     const x=ox+player.x*cs,y=oy+player.y*cs,p=0.8+0.2*Math.sin(now*6),rr=cs*0.6*p;
+    const sparkHue=cosmeticHue(hue);
+    const shape=currentPlayer?.cosmetics?.shape||'circle';
     const g=ctx.createRadialGradient(x,y,0,x,y,rr);
-    g.addColorStop(0,'rgba(255,255,255,0.95)');g.addColorStop(0.25,`hsla(${hue},95%,70%,0.7)`);g.addColorStop(1,`hsla(${hue},95%,60%,0)`);
-    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,rr,0,7);ctx.fill();
+    g.addColorStop(0,'rgba(255,255,255,0.95)');g.addColorStop(0.25,`hsla(${sparkHue},95%,70%,0.7)`);g.addColorStop(1,`hsla(${sparkHue},95%,60%,0)`);
+    ctx.fillStyle=g;traceSpark(x,y,rr,shape);ctx.fill();
     ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,Math.max(2,cs*0.09),0,7);ctx.fill();
   }
   ctx.restore();
@@ -559,7 +656,8 @@ function drawGame(now: number){
     let s='';for(let k=0;k<3;k++)s+=k<winStars?'★':'☆';
     glowText(s,W/2,H*0.3+52,34,'#fe8','center',8);
     glowText('pings used: '+pingsUsed+'   time: '+winTime.toFixed(1)+'s',W/2,H*0.3+96,13,'rgba(255,255,255,0.7)','center',1);
-    const bw=Math.min(150,(W-60)/2),bx=W/2-bw-8,by=H*0.3+140;
+    if(lastEchoesAwarded>0)glowText('+'+lastEchoesAwarded+' echoes',W/2,H*0.3+120,14,'#fd8','center',2);
+    const bw=Math.min(150,(W-60)/2),bx=W/2-bw-8,by=H*0.3+150;
     button('RETRY',bx,by,bw,50,()=>{if(cur)loadLevel(cur);});
     const ni=(cur.daily||cur.weekly)?-1:LEVELS.indexOf(cur)+1;
     if(ni>0&&ni<LEVELS.length)button('NEXT',W/2+8,by,bw,50,()=>loadLevel(LEVELS[ni]),'#8f8');

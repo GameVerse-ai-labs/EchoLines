@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import db
+from backend import db, economy
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
@@ -61,6 +61,17 @@ class FeedbackFixIn(BaseModel):
 class FeedbackStatusIn(BaseModel):
     status: str | None = None
     fix: FeedbackFixIn | None = None
+
+
+class ShopBuyIn(BaseModel):
+    playerId: str
+    itemId: str
+
+
+class ShopEquipIn(BaseModel):
+    playerId: str
+    color: str | None = None
+    shape: str | None = None
 
 
 def validate_name(name: str) -> str:
@@ -128,6 +139,31 @@ def submit_score(body: ScoreIn) -> dict:
 @app.get("/api/leaderboard")
 def read_leaderboard() -> dict:
     return {"players": db.leaderboard()}
+
+
+@app.get("/api/shop")
+def read_shop() -> dict:
+    return {"items": economy.catalog()}
+
+
+@app.post("/api/shop/buy")
+def buy_shop_item(body: ShopBuyIn) -> dict:
+    try:
+        return db.buy_cosmetic(body.playerId, body.itemId)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Player not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/shop/equip")
+def equip_shop_item(body: ShopEquipIn) -> dict:
+    try:
+        return db.equip_cosmetic(body.playerId, body.color, body.shape)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Player not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def validate_feedback_message(message: str) -> str:
