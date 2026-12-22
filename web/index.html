@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000">
+<title>Echo Lines</title>
+<meta name="claude:search" content="Echo Lines is a dark maze game for phone or desktop. You tap to send out a sonar ping that briefly lights the walls, then drag to trace your path from memory before touching a wall. It has ten levels across five worlds, moving creatures, shifting and fake walls, and a daily seeded maze. Neon glow lines on a black screen, like a memory puzzle or sonar game.">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="gate">
+  <div class="panel">
+    <h1>ECHO LINES</h1>
+    <p>Enter your player name before playing</p>
+    <form id="nameForm">
+      <input id="playerName" name="playerName" maxlength="24" autocomplete="nickname" placeholder="Player name" required>
+      <button type="submit">ENTER</button>
+    </form>
+    <div id="gateError"></div>
+  </div>
+</div>
+<div id="board" hidden>
+  <div class="panel">
+    <h1>LEADERS</h1>
+    <p>All players, ranked by campaign stars</p>
+    <ol id="boardList"></ol>
+    <div id="boardEmpty" hidden>No players yet.</div>
+    <button type="button" id="boardClose">CLOSE</button>
+  </div>
+</div>
+<script type="module" src="/game.js"></script>
+</body>
+</html>
