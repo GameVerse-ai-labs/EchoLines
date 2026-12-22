@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field
 from backend import db
 
 ROOT = Path(__file__).resolve().parent.parent
-WEB = ROOT / "web"
-DIST = WEB / "dist"
+FRONTEND = ROOT / "frontend"
+DIST = FRONTEND / "dist"
 MEDIA = ROOT / "media"
 
 NAME_RE = re.compile(r"^[\w][\w \-.]{0,23}$", re.UNICODE)
@@ -103,7 +103,7 @@ def read_leaderboard() -> dict:
 
 
 def static_root() -> Path:
-    return DIST if (DIST / "index.html").exists() else WEB
+    return DIST if (DIST / "index.html").exists() else FRONTEND
 
 
 @app.get("/")
@@ -119,4 +119,4 @@ def tools_page() -> FileResponse:
     return FileResponse(page)
 
 
-app.mount("/", StaticFiles(directory=static_root(), html=True), name="web")
+app.mount("/", StaticFiles(directory=static_root(), html=True), name="frontend")

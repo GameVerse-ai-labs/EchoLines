@@ -6,10 +6,10 @@ The public original repo and its GitHub Pages site are not part of this project 
 
 ## Stack
 
-- Web game and web tools: TypeScript, built to static files
+- Shared game UI: TypeScript in `frontend/`, built to static files for every platform that plays the game
 - API: Python FastAPI
 - Database: Postgres
-- Runtime: Docker Compose (`web`, `backend`, `tools`, `postgres`)
+- Runtime: Docker Compose (`frontend`, `backend`, `tools`, `postgres`)
 
 ## Run with Docker
 
@@ -18,7 +18,7 @@ docker compose up --build
 ```
 
 - Game: http://127.0.0.1:8080
-- Web tools: http://127.0.0.1:8080/tools
+- Tools: http://127.0.0.1:8080/tools
 - API: http://127.0.0.1:8000
 - Postgres: `localhost:5432` (`echolines` / `echolines`, database `echolines`)
 

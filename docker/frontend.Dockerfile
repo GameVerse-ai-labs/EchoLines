@@ -1,9 +1,9 @@
 FROM node:22-alpine AS build
 
 WORKDIR /src
-COPY web/package.json web/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY web ./
+COPY frontend ./
 COPY media ../media
 RUN npm run build
 

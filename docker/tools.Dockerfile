@@ -13,6 +13,6 @@ COPY backend ./backend
 COPY migrations ./migrations
 COPY tests ./tests
 COPY tools ./tools
-COPY web ./web
+COPY frontend ./frontend
 
 CMD ["python", "-m", "tools.cli", "idle"]
