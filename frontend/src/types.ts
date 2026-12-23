@@ -51,6 +51,7 @@ export interface LeaderboardRow {
   totalStars: number;
   dailyStars: number;
   weeklyStars: number;
+  completionSeconds: number | null;
   rank: number;
 }
 
