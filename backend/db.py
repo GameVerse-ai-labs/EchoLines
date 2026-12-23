@@ -215,6 +215,42 @@ def _credit_echoes(
     return max(0, delta)
 
 
+def _merged_clear(
+    current: dict | None,
+    stars: int,
+    pings_used: int | None,
+    time_seconds: float | None,
+) -> dict | None:
+    if current is None:
+        return {"stars": stars, "pings_used": pings_used, "time_seconds": time_seconds}
+    stars_up = stars > current["stars"]
+    old_time = current["time_seconds"]
+    time_up = time_seconds is not None and (old_time is None or time_seconds < old_time)
+    if not stars_up and not time_up:
+        return None
+    return {
+        "stars": stars if stars_up else current["stars"],
+        "pings_used": pings_used if stars_up or time_up else current["pings_used"],
+        "time_seconds": time_seconds if time_up else old_time,
+    }
+
+
+def completion_seconds(conn: psycopg.Connection, player_id: str) -> float | None:
+    rows = conn.execute(
+        """
+        SELECT time_seconds FROM campaign_scores WHERE player_id = %s
+        UNION ALL
+        SELECT time_seconds FROM daily_scores WHERE player_id = %s
+        UNION ALL
+        SELECT time_seconds FROM weekly_scores WHERE player_id = %s
+        """,
+        (player_id, player_id, player_id),
+    ).fetchall()
+    if not rows or any(row["time_seconds"] is None for row in rows):
+        return None
+    return float(sum(row["time_seconds"] for row in rows))
+
+
 def record_campaign(
     player_id: str, level: int, stars: int, pings_used: int | None, time_seconds: float | None
 ) -> dict | None:
@@ -222,11 +258,15 @@ def record_campaign(
         if not conn.execute("SELECT 1 FROM players WHERE id = %s", (player_id,)).fetchone():
             return None
         current = conn.execute(
-            "SELECT stars FROM campaign_scores WHERE player_id = %s AND level = %s",
+            """
+            SELECT stars, pings_used, time_seconds
+            FROM campaign_scores WHERE player_id = %s AND level = %s
+            """,
             (player_id, level),
         ).fetchone()
         awarded = 0
-        if current is None or stars > current["stars"]:
+        saved = _merged_clear(current, stars, pings_used, time_seconds)
+        if saved:
             conn.execute(
                 """
                 INSERT INTO campaign_scores
@@ -238,11 +278,12 @@ def record_campaign(
                     time_seconds = EXCLUDED.time_seconds,
                     updated_at = EXCLUDED.updated_at
                 """,
-                (player_id, level, stars, pings_used, time_seconds, _now()),
+                (player_id, level, saved["stars"], saved["pings_used"], saved["time_seconds"], _now()),
             )
-            awarded = _credit_echoes(
-                conn, player_id, "campaign", str(level), stars, level=level
-            )
+            if current is None or stars > current["stars"]:
+                awarded = _credit_echoes(
+                    conn, player_id, "campaign", str(level), stars, level=level
+                )
             conn.commit()
         payload = player_payload(conn, player_id)
         if payload is not None:
@@ -257,11 +298,15 @@ def record_daily(
         if not conn.execute("SELECT 1 FROM players WHERE id = %s", (player_id,)).fetchone():
             return None
         current = conn.execute(
-            "SELECT stars FROM daily_scores WHERE player_id = %s AND day = %s",
+            """
+            SELECT stars, pings_used, time_seconds
+            FROM daily_scores WHERE player_id = %s AND day = %s
+            """,
             (player_id, day),
         ).fetchone()
         awarded = 0
-        if current is None or stars > current["stars"]:
+        saved = _merged_clear(current, stars, pings_used, time_seconds)
+        if saved:
             conn.execute(
                 """
                 INSERT INTO daily_scores
@@ -273,9 +318,10 @@ def record_daily(
                     time_seconds = EXCLUDED.time_seconds,
                     updated_at = EXCLUDED.updated_at
                 """,
-                (player_id, day, stars, pings_used, time_seconds, _now()),
+                (player_id, day, saved["stars"], saved["pings_used"], saved["time_seconds"], _now()),
             )
-            awarded = _credit_echoes(conn, player_id, "daily", day, stars)
+            if current is None or stars > current["stars"]:
+                awarded = _credit_echoes(conn, player_id, "daily", day, stars)
             conn.commit()
         payload = player_payload(conn, player_id)
         if payload is not None:
@@ -290,11 +336,15 @@ def record_weekly(
         if not conn.execute("SELECT 1 FROM players WHERE id = %s", (player_id,)).fetchone():
             return None
         current = conn.execute(
-            "SELECT stars FROM weekly_scores WHERE player_id = %s AND week = %s",
+            """
+            SELECT stars, pings_used, time_seconds
+            FROM weekly_scores WHERE player_id = %s AND week = %s
+            """,
             (player_id, week),
         ).fetchone()
         awarded = 0
-        if current is None or stars > current["stars"]:
+        saved = _merged_clear(current, stars, pings_used, time_seconds)
+        if saved:
             conn.execute(
                 """
                 INSERT INTO weekly_scores
@@ -306,9 +356,10 @@ def record_weekly(
                     time_seconds = EXCLUDED.time_seconds,
                     updated_at = EXCLUDED.updated_at
                 """,
-                (player_id, week, stars, pings_used, time_seconds, _now()),
+                (player_id, week, saved["stars"], saved["pings_used"], saved["time_seconds"], _now()),
             )
-            awarded = _credit_echoes(conn, player_id, "weekly", week, stars, week=week)
+            if current is None or stars > current["stars"]:
+                awarded = _credit_echoes(conn, player_id, "weekly", week, stars, week=week)
             conn.commit()
         payload = player_payload(conn, player_id)
         if payload is not None:
@@ -330,10 +381,13 @@ def leaderboard() -> list[dict]:
                         "totalStars": payload["totalStars"],
                         "dailyStars": payload["dailyStars"],
                         "weeklyStars": payload["weeklyStars"],
+                        "completionSeconds": completion_seconds(conn, row["id"]),
                     }
                 )
         entries.sort(
             key=lambda e: (
+                e["completionSeconds"] is None,
+                e["completionSeconds"] if e["completionSeconds"] is not None else 0,
                 -e["totalStars"],
                 -e["dailyStars"],
                 -e["weeklyStars"],

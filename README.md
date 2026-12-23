@@ -36,8 +36,10 @@ Every player must enter a name before the menu, campaign, Daily Echo, or Weekly 
 
 - A new name creates a player in Postgres.
 - The same name (ignoring case and extra spaces) resumes that player and their saved stars.
-- Campaign stars, Daily Echo stars, and Weekly Echo stars are stored per player. Only a better star count replaces an older one.
-- The leaderboard lists every registered player, ranked by campaign stars, then Daily Echo stars, then Weekly Echo stars, then name.
+- Campaign stars, Daily Echo stars, and Weekly Echo stars are stored per player. Only a better star count replaces an older one. A faster clear of the same maze keeps the previous best stars and stores the faster time.
+- The leaderboard ranks listed players by total completion time: the sum of each cleared maze's fastest recorded time. A lower total ranks higher.
+- If two timed players have the same total time, the tie goes to more campaign stars, then Daily Echo stars, then Weekly Echo stars, then name.
+- A player with no clears, or with any clear that has no recorded time, is untimed. Untimed players rank after every timed player, using the older stars order: campaign stars, then Daily Echo stars, then Weekly Echo stars, then name.
 - The test names Browser Check and Deploy Check stay off the leaderboard. Their player rows and feedback reports are kept.
 
 ## Echoes and cosmetics

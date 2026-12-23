@@ -81,6 +81,88 @@ def test_scores_keep_best_and_rank_all_players():
         assert [row["rank"] for row in board] == [1, 2, 3]
 
 
+def test_leaderboard_ranks_fastest_completion_and_keeps_stars_without_times():
+    with client() as test_client:
+        swift = test_client.post("/api/players", json={"name": "Swift"}).json()
+        steady = test_client.post("/api/players", json={"name": "Steady"}).json()
+        legacy = test_client.post("/api/players", json={"name": "Legacy"}).json()
+        idle = test_client.post("/api/players", json={"name": "Idle"}).json()
+
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": swift["id"],
+                "kind": "campaign",
+                "level": 0,
+                "stars": 1,
+                "pingsUsed": 3,
+                "timeSeconds": 4.2,
+            },
+        )
+        faster = test_client.post(
+            "/api/scores",
+            json={
+                "playerId": swift["id"],
+                "kind": "campaign",
+                "level": 0,
+                "stars": 1,
+                "pingsUsed": 3,
+                "timeSeconds": 3.1,
+            },
+        ).json()
+        assert faster["stars"]["0"] == 1
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": steady["id"],
+                "kind": "campaign",
+                "level": 0,
+                "stars": 3,
+                "pingsUsed": 1,
+                "timeSeconds": 9.5,
+            },
+        )
+        test_client.post(
+            "/api/scores",
+            json={"playerId": legacy["id"], "kind": "campaign", "level": 0, "stars": 3, "pingsUsed": 1},
+        )
+
+        board = test_client.get("/api/leaderboard").json()["players"]
+        assert [row["name"] for row in board] == ["Swift", "Steady", "Legacy", "Idle"]
+        assert board[0]["completionSeconds"] == 3.1
+        assert board[1]["completionSeconds"] == 9.5
+        assert board[1]["totalStars"] == 3
+        assert board[2]["completionSeconds"] is None
+        assert board[2]["totalStars"] == 3
+        assert board[3]["completionSeconds"] is None
+        assert board[3]["id"] == idle["id"]
+
+        tied_a = test_client.post("/api/players", json={"name": "Tie A"}).json()
+        tied_b = test_client.post("/api/players", json={"name": "Tie B"}).json()
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": tied_a["id"],
+                "kind": "campaign",
+                "level": 1,
+                "stars": 2,
+                "timeSeconds": 5,
+            },
+        )
+        test_client.post(
+            "/api/scores",
+            json={
+                "playerId": tied_b["id"],
+                "kind": "campaign",
+                "level": 1,
+                "stars": 3,
+                "timeSeconds": 5,
+            },
+        )
+        names = [row["name"] for row in test_client.get("/api/leaderboard").json()["players"]]
+        assert names.index("Tie B") < names.index("Tie A")
+
+
 def test_weekly_scores_keep_best_and_reject_bad_weeks():
     with client() as test_client:
         ada = test_client.post("/api/players", json={"name": "Ada"}).json()
