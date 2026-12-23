@@ -7,6 +7,7 @@ The public original repo and its GitHub Pages site are not part of this project 
 ## Stack
 
 - Shared game UI: TypeScript in `frontend/`, built to static files for every platform that plays the game
+- Expo Go shell: `mobile/`, a WebView around that same frontend. It does not reimplement the game.
 - API: Python FastAPI
 - Database: Postgres
 - Runtime: Docker Compose (`frontend`, `backend`, `tools`, `postgres`)
@@ -75,6 +76,27 @@ The maze starts harder than Daily Echo and gets harder each later week. The week
 Every weekly maze allows 1 ping, the same budget as Daily Echo. Hidden traps are placed only when the exit stays reachable.
 
 The backend reads `DATABASE_URL`. Docker Compose sets it to the Postgres service.
+
+## Expo Go
+
+Expo Go opens the existing game. `mobile/` is an Expo SDK 58 app whose only screen is a WebView. The WebView loads the shared frontend from `frontend/`. Gameplay, the player-name gate, and the leaderboard stay in that frontend.
+
+The live API does not allow browser calls from another origin, so the phone must load the game and `/api` from one URL.
+
+```bash
+cd frontend && npm run build
+cd ../mobile && npm install
+API_ORIGIN=http://127.0.0.1:8000 npm run serve-game
+```
+
+In another terminal, point Expo at a URL the phone can open. For a phone that cannot reach this machine, publish the game server and pass that URL:
+
+```bash
+cd mobile
+EXPO_PUBLIC_GAME_URL=https://your-game-host.example npx expo start --tunnel ngrok
+```
+
+Scan the QR code with Expo Go for SDK 58. The WebView should show the player-name gate, then the game. `EXPO_PUBLIC_GAME_URL` can also be the existing web game URL when that site already serves both the frontend and `/api`.
 
 ## Feedback
 
